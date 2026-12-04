@@ -78,7 +78,7 @@ const SIDEA_BY_INJURY = { ankle: ['tavoletta'], groin: ['elastico'], achilles: [
 // Foto (Pexels, licenza libera, uso commerciale senza attribuzione), virate sul verde Offside: in public/photos.
 // Solo dove aiutano a orientarsi e a dare ritmo: copertina, zone, fasi, prevenzione, traguardo. Mai negli esercizi.
 const ZONE_PHOTO = {
-  ankle_foot: '/photos/zona-caviglia.webp', knee: '/photos/zona-ginocchio.webp', thigh: '/photos/zona-coscia.webp', calf_region: '/photos/zona-polpaccio.webp',
+  ankle_foot: '/photos/zona-caviglia.webp', knee: '/photos/zona-ginocchio.webp', thigh: '/photos/zona-coscia.webp',
   hip_groin: '/photos/zona-anca.webp', lower_back: '/photos/zona-lombare.webp', shoulder_arm: '/photos/zona-spalla.webp', hand_wrist: '/photos/zona-polso.webp',
 };
 const phasePhoto = (i, n) => (i === 0 ? '/photos/fase-protezione.webp' : i >= n - 1 ? '/photos/fase-ritorno.webp' : '/photos/fase-recupero.webp');
