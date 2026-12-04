@@ -74,6 +74,14 @@ const SIDEA_GEAR = {
   },
 };
 const SIDEA_BY_INJURY = { ankle: ['tavoletta'], groin: ['elastico'], achilles: ['step'], calf: ['rullo'], hamstring: ['rullo'], quad: ['rullo'], itband: ['rullo'] };
+
+// Foto (Pexels, licenza libera, uso commerciale senza attribuzione), virate sul verde Offside: in public/photos.
+// Solo dove aiutano a orientarsi e a dare ritmo: copertina, zone, fasi, prevenzione, traguardo. Mai negli esercizi.
+const ZONE_PHOTO = {
+  ankle_foot: '/photos/zona-caviglia.webp', knee: '/photos/zona-ginocchio.webp', thigh: '/photos/zona-coscia.webp', calf_region: '/photos/zona-polpaccio.webp',
+  hip_groin: '/photos/zona-anca.webp', lower_back: '/photos/zona-lombare.webp', shoulder_arm: '/photos/zona-spalla.webp', hand_wrist: '/photos/zona-polso.webp',
+};
+const phasePhoto = (i, n) => (i === 0 ? '/photos/fase-protezione.webp' : i >= n - 1 ? '/photos/fase-ritorno.webp' : '/photos/fase-recupero.webp');
 const APP_STORE_URL = 'https://apps.apple.com/it/app/offside/id6826790586';
 const IS_IOS_WEB = !IS_NATIVE && typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 // Mesi dell'offerta introduttiva (es. 3 x 1 mese = 3). 0 se Apple usa un'altra unità.
@@ -130,7 +138,7 @@ const colors = {
   premiumGold: '#F5C451', premiumGoldTint: 'rgba(245,196,81,0.16)',
   heroBg: '#0C2B21',
   // superfici e luci della notte
-  night: '#040A07', panel2: '#11231A', line2: 'rgba(255,255,255,0.15)', faint: '#7F978A',
+  night: '#040A07', panel2: '#11231A', line2: 'rgba(255,255,255,0.15)', faint: '#94AB9F',
 };
 
 const STORAGE_KEY = 'injury-recovery-progress-v3';
@@ -3351,7 +3359,7 @@ function MatchClock({ minute, overtime, segments, daysLeft, isEN }) {
             <span style={{ fontFamily: BEBAS, color: '#FFFFFF', textShadow: '0 0 34px rgba(125,255,168,0.28)' }} className="text-[100px] leading-[0.8] os-tabular"><CountUp value={minute} duration={1050} />{overtime ? '+' : ''}</span>
             <span style={{ fontFamily: BEBAS, color: glow, textShadow: `0 0 14px ${glow}` }} className="text-4xl leading-none">'</span>
           </div>
-          <p style={{ ...label, color: 'rgba(255,255,255,0.64)' }} className="text-[10px] font-bold uppercase mt-2">{isEN ? 'Minute of your recovery' : 'Minuto del tuo recupero'}</p>
+          <p style={{ ...label, color: 'rgba(255,255,255,0.80)' }} className="text-[10.5px] font-bold uppercase mt-2">{isEN ? 'Minute of your recovery' : 'Minuto del tuo recupero'}</p>
         </div>
         <SubBoard daysLeft={daysLeft} isEN={isEN} />
       </div>
@@ -3369,7 +3377,7 @@ function MatchClock({ minute, overtime, segments, daysLeft, isEN }) {
             <div className={`absolute w-3.5 h-3.5 rounded-full ${overtime ? '' : 'os-ping'}`} style={{ left: 0, top: '50%', marginLeft: -7, marginTop: -7, backgroundColor: '#FFFFFF', boxShadow: `0 0 0 3px ${fillColor}66, 0 0 16px ${glow}` }} />
           </div>
         </div>
-        <div style={{ ...label, color: 'rgba(255,255,255,0.52)' }} className="grid grid-cols-5 mt-2 text-[10px] font-semibold uppercase">
+        <div style={{ ...label, color: 'rgba(255,255,255,0.74)' }} className="grid grid-cols-5 mt-2 text-[10.5px] font-semibold uppercase">
           <span className="text-left">0'</span>
           <span className="text-center">{isEN ? '1st half' : '1° tempo'}</span>
           <span className="text-center">45'</span>
@@ -6648,6 +6656,7 @@ export default function Offside() {
   const [deletingKey, setDeletingKey] = useState(null);
   const [playerPosition, setPlayerPosition] = useState(null);
   const [activeVideo, setActiveVideo] = useState(null);
+  const [exListOpen, setExListOpen] = useState(false); // 1.3: lista esercizi chiusa, si usa la sessione guidata
   const [regionsTab, setRegionsTab] = useState('injury');
   const [premiumTab, setPremiumTab] = useState('individual'); // 'individual' | 'team'
   const [expandedPrevention, setExpandedPrevention] = useState(null);
@@ -8305,6 +8314,8 @@ export default function Offside() {
     return (
       <div style={bodyFont} className="os-cover w-full max-w-[560px] mx-auto flex flex-col md:shadow-[0_0_80px_rgba(0,0,0,0.6)]">
         <div className="os-cover-sky" aria-hidden="true" />
+        <img src="/photos/copertina.webp" alt="" aria-hidden="true" decoding="async" className="absolute inset-0 w-full h-full object-cover pointer-events-none" style={{ opacity: 0.5 }} />
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(180deg, rgba(4,10,7,0.25) 0%, rgba(4,10,7,0.5) 42%, rgba(4,10,7,0.97) 76%)' }} />
         <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
           {towers.map((tw) => (
             <React.Fragment key={tw.side}>
@@ -8383,8 +8394,11 @@ export default function Offside() {
                 haptic([10, 30, 16]);
                 const acceptedAt = disclaimerAcceptedAt || new Date().toISOString();
                 setDisclaimerAcceptedAt(acceptedAt);
-                persist(snapshot({ disclaimerAcceptedAt: acceptedAt }));
-                setScreen(onboardingProfileDone ? 'regions' : 'onboarding');
+                // Dal 1.3: niente schermata del livello (con la richiesta Premium) al primo avvio, si va
+                // dritti alla Home. Il livello resta facoltativo e si imposta dal profilo.
+                setOnboardingProfileDone(true);
+                persist(snapshot({ disclaimerAcceptedAt: acceptedAt, onboardingProfileDone: true }));
+                setScreen('regions');
               }}
               disabled={!disclaimerAccepted}
               className={`os-focus os-btn w-full py-4 text-[14px] uppercase tracking-wide ${disclaimerAccepted ? 'os-btn-primary os-power-on' : 'os-btn-off'}`}
@@ -8502,6 +8516,29 @@ export default function Offside() {
       <span style={{ fontFamily: BRICOLAGE, color: '#FFD0CB' }} className="flex-1 text-[13.5px] font-semibold leading-snug">{isEN ? 'When to stop and call a professional' : 'Quando fermarti e chiamare un professionista'}</span>
       <ChevronRight size={16} color={colors.red} />
     </button>
+  );
+  // Riga compatta per la pagina del percorso: le due voci restano a portata di tocco (le fonti servono per la
+  // linea guida Apple 1.4.1) ma occupano metà spazio, così l'allenamento di oggi si vede subito.
+  const renderRedFlagsPill = () => (
+    <button type="button" onClick={() => { haptic(8); setShowRedFlags(true); }} aria-haspopup="dialog"
+      className="os-focus os-press [--press:0.97] inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-[12.5px] font-semibold"
+      style={{ fontFamily: BRICOLAGE, color: '#FFD0CB', background: 'rgba(255,107,94,0.10)', border: '1px solid rgba(255,107,94,0.32)' }}>
+      <Siren size={14} color={colors.red} weight="fill" />{isEN ? 'When to stop and call a professional' : 'Quando fermarti e chiamare un professionista'}
+    </button>
+  );
+  const renderSafetyRow = (injuryKey, extraClass = '') => (
+    <div data-rv="" className={`grid grid-cols-2 gap-2 ${extraClass}`}>
+      <button type="button" onClick={() => { haptic(8); setShowRedFlags(true); }} aria-haspopup="dialog"
+        className="os-focus os-press [--press:0.97] flex items-center justify-center gap-2 rounded-full px-3 py-2.5 text-[13px] font-semibold leading-tight"
+        style={{ fontFamily: BRICOLAGE, color: '#FFD0CB', background: 'rgba(255,107,94,0.10)', border: '1px solid rgba(255,107,94,0.32)' }}>
+        <Siren size={15} color={colors.red} weight="fill" className="flex-shrink-0" />{isEN ? 'When to stop' : 'Quando fermarti'}
+      </button>
+      <button type="button" onClick={() => openSources(injuryKey)} aria-haspopup="dialog"
+        className="os-focus os-press [--press:0.97] flex items-center justify-center gap-2 rounded-full px-3 py-2.5 text-[13px] font-semibold leading-tight"
+        style={{ fontFamily: BRICOLAGE, color: colors.ink, background: 'rgba(125,255,168,0.08)', border: '1px solid rgba(125,255,168,0.28)' }}>
+        <BookOpen size={15} color={LED_GREEN} weight="fill" className="flex-shrink-0" />{isEN ? 'Sources' : 'Fonti scientifiche'}
+      </button>
+    </div>
   );
   const renderRedFlagsContent = () => (
     <div>
@@ -8785,7 +8822,7 @@ export default function Offside() {
                     <div className="relative flex flex-wrap items-center gap-2 mt-5">
                       {hero.streakCount > 0 && (
                         <span style={{ backgroundColor: 'rgba(255,217,160,0.12)', color: '#FFD9A0', border: '1px solid rgba(255,217,160,0.2)' }} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-bold">
-                          <Flame size={13} weight="fill" />{isEN ? `${hero.streakCount}-session streak` : `${hero.streakCount} presenze di fila`}
+                          <Flame size={13} weight="fill" />{isEN ? `${hero.streakCount}-session streak` : (hero.streakCount === 1 ? '1 presenza' : `${hero.streakCount} presenze di fila`)}
                         </span>
                       )}
                       {hero.exTotal > 0 && (
@@ -8845,7 +8882,7 @@ export default function Offside() {
                     </div>
                   </div>
                 )}
-                <div className="mt-3">{renderRedFlagsBar()}</div>
+                <div className="mt-3 flex">{renderRedFlagsPill()}</div>
               </div>
             ) : (selectedInjury && injuriesData[selectedInjury] && !injuryDates[selectedInjury]) ? (
               <div data-rv="" className="os-pitch os-floodsweep p-5 mb-4">
@@ -9011,8 +9048,7 @@ export default function Offside() {
                   </button>
                 </div>
 
-                <SectionTitle id="sez-trova" title={isEN ? 'Find your injury' : 'Trova il tuo infortunio'} hint={isEN ? 'Four steps to a phase-by-phase plan.' : 'Quattro tappe per avere un percorso fase per fase.'} />
-                <FlowSteps current={0} isEN={isEN} />
+                <SectionTitle id="sez-trova" title={isEN ? 'Find your injury' : 'Trova il tuo infortunio'} hint={isEN ? 'Search by name or tap the area that hurts.' : 'Cercalo per nome o tocca la zona che fa male.'} />
                 <InjurySearch
                   injuriesData={injuriesData}
                   regions={regions}
@@ -9032,31 +9068,6 @@ export default function Offside() {
                   />
                 </div>
 
-                <SectionTitle title={isEN ? 'Or choose the area' : 'Oppure scegli la zona'} aside={<span className="os-led-chip">{Object.keys(regions).length}</span>} />
-                <div className="os-shelf mb-6" data-rv="">
-                  {Object.entries(regions).map(([key, data]) => {
-                    const count = data.injuries.filter((k) => injuriesData[k]).length;
-                    const live = activeInjuryKeys.some((k) => data.injuries.includes(k));
-                    return (
-                      <button key={key} onClick={(e) => { const fig = e.currentTarget.querySelector('[data-vt-fig]'); if (fig) { fig.style.viewTransitionName = 'os-region-fig'; regionVtRef.current = true; } openRegion(key); }} className="os-focus os-press [--press:0.97] os-shelf-card os-panel w-[152px] flex flex-col overflow-hidden text-left" style={live ? { borderColor: `${LED_GREEN}77`, boxShadow: `0 0 0 3px ${colors.accent}22, 0 14px 32px -18px rgba(0,0,0,0.85)` } : undefined}>
-                        <div className="os-pitch relative h-[132px] w-full flex items-end justify-between pl-4 pr-3 pb-2.5" style={{ borderRadius: 0, border: 0, boxShadow: 'none' }}>
-                          <span data-vt-fig="" className="block"><RegionFigure region={key} height={112} /></span>
-                          <div className="text-right">
-                            <p style={{ fontFamily: BEBAS, color: '#FFFFFF' }} className="text-[36px] leading-none os-tabular">{count}</p>
-                            <p style={{ fontFamily: BRICOLAGE, color: 'rgba(255,255,255,0.58)', letterSpacing: '0.12em' }} className="text-[8.5px] font-bold uppercase mt-0.5">{count === 1 ? (isEN ? 'injury' : 'infortunio') : (isEN ? 'injuries' : 'infortuni')}</p>
-                          </div>
-                          {live && (
-                            <span className="os-led-chip absolute top-2 right-2" style={{ fontSize: 11 }}><span className="os-live" />{isEN ? 'In progress' : 'In corso'}</span>
-                          )}
-                        </div>
-                        <div className="flex-1 flex items-center justify-between gap-1.5 px-3.5 py-3">
-                          <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[13.5px] font-bold leading-tight">{regionLabels[key]}</p>
-                          <ChevronRight size={14} color={colors.mutedInk} className="flex-shrink-0" />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
               </>
             ) : (
               <>
@@ -9067,6 +9078,12 @@ export default function Offside() {
                   </button>
                 )}
                 <SectionTitle title={isEN ? 'Train so you don\'t get hurt' : 'Allenati per non farti male'} hint={isEN ? 'The best time to work on an injury is before it happens: nothing needs to hurt.' : 'Il momento migliore per lavorare su un infortunio è prima che succeda: non serve avere nulla che fa male.'} />
+
+                <div data-rv="" className="relative overflow-hidden rounded-[22px] mb-5" style={{ height: 140, border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <img src="/photos/prevenzione.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
+                  <span aria-hidden="true" className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(4,10,7,0.85) 0%, rgba(4,10,7,0.1) 70%)' }} />
+                  <p className="absolute left-4 bottom-3 os-cond text-[22px] font-extrabold uppercase leading-none" style={{ color: '#FFFFFF' }}>{isEN ? 'Before it happens' : 'Prima che succeda'}</p>
+                </div>
 
                 <div id="prev-warmup" data-rv="" className="os-pitch-teal os-floodsweep p-5 mb-7 scroll-mt-4">
                   <PitchArc size={200} />
@@ -9210,7 +9227,6 @@ export default function Offside() {
               </div>
             )}
 
-            <button onClick={() => { navKindRef.current = 'back'; setScreen('cover'); }} style={{ color: colors.mutedInk }} className="os-focus text-xs underline hover:opacity-70 mt-6 block mx-auto">{isEN ? 'Back to cover' : 'Torna alla copertina'}</button>
           </>
         )}
 
@@ -10359,7 +10375,9 @@ export default function Offside() {
           return (
           <div>
             <FlowSteps current={1} isEN={isEN} onStep={() => setScreen('regions')} />
-            <div data-rv="" className="os-pitch os-floodsweep p-4 mb-3 flex items-center gap-4">
+            <div data-rv="" className="os-pitch os-floodsweep relative overflow-hidden p-4 mb-3 flex items-center gap-4">
+              {ZONE_PHOTO[selectedRegion] && <img src={ZONE_PHOTO[selectedRegion]} alt="" aria-hidden="true" decoding="async" className="absolute inset-0 w-full h-full object-cover pointer-events-none" style={{ opacity: 0.75 }} />}
+              {ZONE_PHOTO[selectedRegion] && <span aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(90deg, rgba(4,10,7,0.9) 0%, rgba(4,10,7,0.55) 55%, rgba(4,10,7,0.35) 100%)' }} />}
               <PitchArc size={190} />
               <div className="os-well relative flex-shrink-0 px-3.5 py-2.5">
                 <span className="os-vt-region block"><RegionFigure region={selectedRegion} height={124} /></span>
@@ -10702,8 +10720,7 @@ export default function Offside() {
                   </div>
                 </div>
 
-                <div className="mb-4">{renderRedFlagsBar()}</div>
-                <div className="mb-4 -mt-1.5">{renderSourcesBar(selectedInjury)}</div>
+                <div className="mb-4">{renderSafetyRow(selectedInjury)}</div>
 
                 <div className="os-seg-sticky -mx-5 sm:-mx-8 px-5 sm:px-8 pt-2 pb-3 mb-3" style={{ background: 'linear-gradient(180deg, rgba(4,10,7,0.92) 0%, rgba(4,10,7,0.92) 72%, rgba(4,10,7,0) 100%)' }}>
                   <Segmented
@@ -10744,6 +10761,18 @@ export default function Offside() {
                         </h2>
                         <p style={{ color: colors.mutedInk }} className="text-[12.5px] mt-0.5 mb-3.5">{isEN ? 'Before you start, log how you feel. The light tells you how to train today.' : 'Prima di iniziare, segna come stai. Il semaforo ti dice come allenarti oggi.'}</p>
                         <PainCheck entry={todayEntry} onPain={setTodayPain} onFlag={toggleTodayFlag} isEN={isEN} />
+                        <div className="mt-4">
+                        <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Feeling' : 'Come va'}</p>
+                        <Segmented items={feelingOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.feeling || null} onChange={setTodayFeeling} role="radiogroup" ariaLabel={isEN ? 'Feeling' : 'Come va'} size="sm" className={`mb-3 ${todayEntry.feeling ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={todayEntry.feeling === 'male' ? colors.red : todayEntry.feeling === 'cosi' ? colors.orange : LED_GREEN} />
+                        <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Stiffness' : 'Rigidità'}</p>
+                        <Segmented items={stiffnessOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.stiffness || null} onChange={setTodayStiffness} role="radiogroup" ariaLabel={isEN ? 'Stiffness' : 'Rigidità'} size="sm" className={`mb-3 ${todayEntry.stiffness ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={colors.orange} />
+
+                        {todayEntry.feeling === 'male' && (
+                          <p style={{ color: '#FFD0CB' }} className="text-[12px] mb-3 leading-relaxed os-fadein">
+                            {isEN ? 'Take it easy today — review the warning signs above if the pain feels different than usual.' : 'Vacci piano oggi — rivedi i segnali d\'allarme in alto se il dolore ti sembra diverso dal solito.'}
+                          </p>
+                        )}
+                        </div>
                         <LightCard light={todayLight} isEN={isEN} onSources={() => openSources('g:pain')} />
                         {todayLight && premiumUnlocked && <PlanCounts counts={planCounts(todayLight, phase.exercises)} isEN={isEN} />}
                         {todayLight && !premiumUnlocked && (
@@ -10758,11 +10787,11 @@ export default function Offside() {
                         )}
                       </div>
                     )}
-                    <div data-rv="" className="os-panel p-4 mb-4" style={{ borderColor: completedCount === phase.exercises.length && phase.exercises.length > 0 ? `${LED_GREEN}66` : undefined }}>
+                    <div data-rv="" id="sez-oggi" className="os-panel p-4 mb-7 scroll-mt-4" style={{ borderColor: completedCount === phase.exercises.length && phase.exercises.length > 0 ? `${LED_GREEN}66` : undefined }}>
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div className="min-w-0">
                           <h2 style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.015em' }} className="text-[20px] font-bold leading-tight">{isEN ? "Today's session" : 'Allenamento di oggi'}</h2>
-                          <p style={{ color: colors.mutedInk }} className="text-[12.5px] mt-0.5">{isEN ? `Phase ${activePhase + 1} · ${phase.exercises.length} exercises` : `Fase ${activePhase + 1} · ${phase.exercises.length} esercizi`}</p>
+                          <p style={{ color: colors.mutedInk }} className="flex flex-wrap items-center gap-x-2 text-[12.5px] mt-0.5"><span>{currentDate ? `${isEN ? 'Day' : 'Giorno'} ${dayCount} · ` : ''}{isEN ? `Phase ${activePhase + 1} · ${phase.exercises.length} exercises` : `Fase ${activePhase + 1} · ${phase.exercises.length} esercizi`}</span>{streak.count > 0 && <span style={{ color: '#FFD9A0' }} className="inline-flex items-center gap-1 font-bold"><Flame size={13} weight="fill" />{isEN ? `${streak.count} in a row` : `${streak.count} di fila`}</span>}</p>
                         </div>
                         <span style={{ fontFamily: BEBAS, color: completedCount ? LED_GREEN : colors.mutedInk, textShadow: completedCount ? `0 0 12px ${LED_GREEN}77` : 'none' }} className="text-[34px] leading-none os-tabular flex-shrink-0"><CountUp value={completedCount} />/{phase.exercises.length}</span>
                       </div>
@@ -10776,62 +10805,47 @@ export default function Offside() {
                         <span className="os-sheen" aria-hidden="true" />
                       </button>
                       <p style={{ color: colors.mutedInk }} className="text-[11.5px] text-center mt-2.5">{isEN ? 'Adjust them to how your body responds, don\'t push through sharp pain.' : 'Adattali a come risponde il tuo corpo, non forzare sul dolore acuto.'}</p>
-                    </div>
-
-                    <div data-rv="" id="sez-oggi" className="os-panel p-4 mb-7 scroll-mt-4" style={todayEntry.done ? { background: 'linear-gradient(180deg, rgba(52,201,122,0.2), rgba(52,201,122,0.05))', borderColor: `${LED_GREEN}66` } : undefined}>
-                      {!currentDate ? (
-                        <button onClick={() => setEditingSetup(true)} className="os-focus w-full flex items-center justify-between gap-2 rounded-lg">
+                      <div className="mt-4 pt-4" style={{ borderTop: `1px solid ${colors.hairline}` }}>
+                        {!currentDate ? (
+                          <button onClick={() => setEditingSetup(true)} className="os-focus w-full flex items-center justify-between gap-2 rounded-lg">
                           <span style={{ color: LED_GREEN }} className="text-sm font-semibold text-left">{isEN ? 'Add a date to start tracking daily sessions' : 'Aggiungi una data per iniziare a tracciare le sessioni'}</span>
                           <ChevronRight size={16} color={LED_GREEN} />
                         </button>
-                      ) : (
-                        <>
-                          <div className="flex items-center justify-between mb-1">
-                            <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[15px] font-bold">{isEN ? 'Day' : 'Giorno'} {dayCount} · {todayLabelCap}</span>
-                            {streak.count > 0 && (
-                              <span style={{ fontFamily: BEBAS, color: '#FFD9A0', textShadow: '0 0 10px rgba(255,217,160,0.5)' }} className="flex items-center gap-1 text-[20px] leading-none os-tabular">
-                                <Flame size={16} weight="fill" />{streak.count}
-                              </span>
+                        ) : (
+                          <>
+                            {streak.graceUsed && (
+                              <p style={{ color: colors.mutedInk }} className="flex items-start gap-1.5 text-[11.5px] mb-3 -mt-1"><Snowflake size={12} className="mt-0.5 flex-shrink-0" color={LED_TEAL} />{isEN ? 'One missed day doesn\'t break your streak: you picked up where you left off.' : 'Un giorno saltato non rompe la serie: hai ripreso da dove avevi lasciato.'}</p>
                             )}
-                          </div>
-                          <p style={{ color: colors.mutedInk }} className="text-[12px] mb-3">{isEN ? 'Log how you feel, then tick the session to keep your streak alive.' : 'Segna come ti senti, poi spunta la sessione: tiene viva la serie.'}</p>
-                          {streak.graceUsed && (
-                            <p style={{ color: colors.mutedInk }} className="flex items-start gap-1.5 text-[11.5px] mb-3 -mt-1"><Snowflake size={12} className="mt-0.5 flex-shrink-0" color={LED_TEAL} />{isEN ? 'One missed day doesn\'t break your streak: you picked up where you left off.' : 'Un giorno saltato non rompe la serie: hai ripreso da dove avevi lasciato.'}</p>
-                          )}
-                          <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Feeling' : 'Come va'}</p>
-                          <Segmented items={feelingOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.feeling || null} onChange={setTodayFeeling} role="radiogroup" ariaLabel={isEN ? 'Feeling' : 'Come va'} size="sm" className={`mb-3 ${todayEntry.feeling ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={todayEntry.feeling === 'male' ? colors.red : todayEntry.feeling === 'cosi' ? colors.orange : LED_GREEN} />
-                          <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Stiffness' : 'Rigidità'}</p>
-                          <Segmented items={stiffnessOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.stiffness || null} onChange={setTodayStiffness} role="radiogroup" ariaLabel={isEN ? 'Stiffness' : 'Rigidità'} size="sm" className={`mb-3 ${todayEntry.stiffness ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={colors.orange} />
-
-                          {todayEntry.feeling === 'male' && (
-                            <p style={{ color: '#FFD0CB' }} className="text-[12px] mb-3 leading-relaxed os-fadein">
-                              {isEN ? 'Take it easy today — review the warning signs above if the pain feels different than usual.' : 'Vacci piano oggi — rivedi i segnali d\'allarme in alto se il dolore ti sembra diverso dal solito.'}
-                            </p>
-                          )}
-
-                          <button
-                            onClick={toggleToday}
-                            aria-pressed={!!todayEntry.done}
-                            className={`os-focus os-btn w-full py-3.5 text-[13px] uppercase tracking-wide ${todayEntry.done ? 'os-btn-dark' : 'os-btn-ghost'}`}
-                            style={todayEntry.done ? { color: LED_GREEN, borderColor: `${LED_GREEN}66` } : { borderColor: `${LED_GREEN}55`, color: LED_GREEN }}
-                          >
-                            {todayEntry.done ? <CheckCircle2 size={18} weight="fill" className="os-check-pop" /> : <Circle size={18} />}
-                            {todayEntry.done ? (isEN ? 'Today\'s session completed' : 'Sessione di oggi completata') : (isEN ? 'Mark today\'s session as done' : 'Segna sessione di oggi come fatta')}
-                          </button>
-
-                          <button
-                            onClick={() => { trackEvent('calendar_reminders_downloaded'); downloadRecoveryReminders(isEN); }}
-                            style={{ color: colors.mutedInk }}
-                            className="os-focus w-full flex items-center justify-center gap-1.5 pt-3 text-[11.5px] font-medium hover:text-white transition-colors"
-                          >
-                            <CalendarPlus size={13} />{isEN ? 'Add daily reminders to your calendar' : 'Aggiungi promemoria giornalieri al calendario'}
-                          </button>
-                        </>
-                      )}
+                            <button
+                              onClick={toggleToday}
+                              aria-pressed={!!todayEntry.done}
+                              className={`os-focus os-btn w-full py-3.5 text-[13px] uppercase tracking-wide ${todayEntry.done ? 'os-btn-dark' : 'os-btn-ghost'}`}
+                              style={todayEntry.done ? { color: LED_GREEN, borderColor: `${LED_GREEN}66` } : { borderColor: `${LED_GREEN}55`, color: LED_GREEN }}
+                            >
+                              {todayEntry.done ? <CheckCircle2 size={18} weight="fill" className="os-check-pop" /> : <Circle size={18} />}
+                              {todayEntry.done ? (isEN ? 'Today\'s session completed' : 'Sessione di oggi completata') : (isEN ? 'Mark today\'s session as done' : 'Segna sessione di oggi come fatta')}
+                            </button>
+                            <button
+                              onClick={() => { trackEvent('calendar_reminders_downloaded'); downloadRecoveryReminders(isEN); }}
+                              style={{ color: colors.mutedInk }}
+                              className="os-focus w-full flex items-center justify-center gap-1.5 pt-3 text-[11.5px] font-medium hover:text-white transition-colors"
+                            >
+                              <CalendarPlus size={13} />{isEN ? 'Add daily reminders to your calendar' : 'Aggiungi promemoria giornalieri al calendario'}
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
 
-                    <SectionTitle id="sez-esercizi" title={isEN ? 'Exercises for this phase' : 'Gli esercizi di questa fase'} aside={<span style={{ fontFamily: BEBAS, color: LED_GREEN }} className="text-[18px] leading-none os-tabular">{completedCount}/{phase.exercises.length}</span>} />
-                    <div className="space-y-2.5">
+                    <button type="button" id="sez-esercizi" onClick={() => setExListOpen((o) => !o)} aria-expanded={exListOpen}
+                      className="os-focus os-press [--press:0.99] w-full flex items-center justify-between gap-3 mb-3 text-left scroll-mt-4">
+                      <span style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.015em' }} className="text-[19px] font-bold leading-tight">{isEN ? 'Exercises for this phase' : 'Gli esercizi di questa fase'}</span>
+                      <span className="flex items-center gap-2 flex-shrink-0">
+                        <span style={{ fontFamily: BEBAS, color: LED_GREEN }} className="text-[18px] leading-none os-tabular">{completedCount}/{phase.exercises.length}</span>
+                        <ChevronDown size={18} color={colors.mutedInk} style={{ transform: exListOpen ? 'rotate(180deg)' : 'none', transition: 'transform 200ms' }} />
+                      </span>
+                    </button>
+                    <div className="space-y-2.5" hidden={!exListOpen}>
                       {phase.exercises.map((ex, i) => {
                         const exKey = `${activePhase}-${i}`;
                         const isVideoOpen = activeVideo === exKey;
@@ -10856,7 +10870,9 @@ export default function Offside() {
                     </div>
                     {completedCount === phase.exercises.length && phase.exercises.length > 0 && (
                       activePhase === injury.phases.length - 1 ? (
-                        <div className="os-pitch p-6 mt-5 os-card-in text-center">
+                        <div className="os-pitch relative overflow-hidden p-6 mt-5 os-card-in text-center">
+                          <img src="/photos/traguardo.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover pointer-events-none" style={{ opacity: 0.45 }} />
+                          <span aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(180deg, rgba(4,10,7,0.55), rgba(4,10,7,0.9))' }} />
                           <PitchArc size={220} />
                           <div className="relative">
                             <div style={{ background: 'rgba(0,0,0,0.3)', border: `1.5px solid ${LED_GREEN}`, boxShadow: `0 0 30px -6px ${LED_GREEN}` }} className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-3">
@@ -10916,6 +10932,14 @@ export default function Offside() {
 
                 {trackerChapter === 'fase' && (
                   <>
+                    <div data-rv="" className="relative overflow-hidden rounded-[22px] mb-5" style={{ height: 156, border: '1px solid rgba(255,255,255,0.08)' }}>
+                      <img src={phasePhoto(activePhase, injury.phases.length)} alt="" aria-hidden="true" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
+                      <span aria-hidden="true" className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(4,10,7,0.94) 0%, rgba(4,10,7,0.2) 72%)' }} />
+                      <div className="absolute left-4 right-4 bottom-3.5">
+                        <p style={{ fontFamily: BRICOLAGE, color: LED_GREEN, letterSpacing: '0.14em' }} className="text-[10.5px] font-bold uppercase">{isEN ? `Phase ${activePhase + 1} of ${injury.phases.length}` : `Fase ${activePhase + 1} di ${injury.phases.length}`}</p>
+                        <p className="os-cond text-[25px] font-extrabold uppercase leading-[1.05] mt-0.5" style={{ color: '#FFFFFF' }}>{phase.name}</p>
+                      </div>
+                    </div>
                     <SectionTitle id="sez-fase" title={isEN ? 'Where you are in recovery' : 'Dove sei nel recupero'} hint={isEN ? 'Each phase has its goal: move on when you meet the criteria.' : 'Ogni fase ha il suo obiettivo: passa alla successiva quando superi i criteri.'} />
                     <div data-rv="" className="grid gap-2 mb-5" style={{ gridTemplateColumns: `repeat(${injury.phases.length}, minmax(0, 1fr))` }}>
                       {injury.phases.map((p, i) => {
