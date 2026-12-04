@@ -35,6 +35,42 @@ const BF_START = new Date(2026, 10, 23); // 23 novembre 2026, 00:00 ora del tele
 const BF_END = new Date(2026, 11, 7); // fino al 6 dicembre compreso
 const isBlackFriday = () => { const n = new Date(); return n >= BF_START && n < BF_END; };
 const BF_WEB_PRICE = { it: '3,99 €', en: '€3.99' }; // mostrato sul sito agli utenti iPhone (l'offerta è nell'app)
+
+// Partner Sidea (dal 6/12/2026): riquadro «Attrezzatura consigliata» solo negli infortuni in cui l'attrezzo
+// ha uno studio dietro (gli stessi dati del video TikTok del 2/12). Codice OFFSIDE10: -10% su sideaita.it per i
+// privati, non sugli articoli già in promozione. Offside riceve una commissione sugli acquisti con il codice:
+// per questo l'etichetta «Partner» è sempre visibile. Anteprima prima del 6/12: localStorage offside_partner_preview = '1'.
+const PARTNER_START = new Date(2026, 11, 6); // 6 dicembre 2026, 00:00 ora del telefono
+const isPartnerLive = () => {
+  try { if (localStorage.getItem('offside_partner_preview') === '1') return true; } catch (err) {}
+  return new Date() >= PARTNER_START;
+};
+const SIDEA_CODE = 'OFFSIDE10';
+const SIDEA_UTM = 'utm_source=offside&utm_medium=app&utm_campaign=offside10';
+const sideaUrl = (u) => `${u}${u.includes('?') ? '&' : '?'}${SIDEA_UTM}`;
+const SIDEA_GEAR = {
+  tavoletta: {
+    img: '/partner/sidea-tavoletta.webp', url: 'https://www.sideaita.it/en/fitness-equipment-categories/unstable-bases-proprioceptive-balance-boards/',
+    it: { name: 'Tavoletta propriocettiva', why: 'Riallena equilibrio e riflessi della caviglia: con 8 settimane di esercizi, 3 volte a settimana, le ricadute in un anno scendono dal 33% al 22%.', src: 'Hupperets et al., BMJ 2009' },
+    en: { name: 'Balance board', why: 'Retrains ankle balance and reflexes: with 8 weeks of exercises, 3 times a week, re-sprains within a year drop from 33% to 22%.', src: 'Hupperets et al., BMJ 2009' },
+  },
+  elastico: {
+    img: '/partner/sidea-elastico.webp', url: 'https://www.sideaita.it/en/fitness-equipment-categories/elastic-fitness-bands/',
+    it: { name: 'Elastico', why: 'Rinforza gli adduttori mentre si allungano, quando di solito si strappano: +30% di forza in 8 settimane, contro +17% senza.', src: 'Jensen et al., Br J Sports Med 2014' },
+    en: { name: 'Resistance band', why: 'Strengthens the adductors while they lengthen, when they usually tear: +30% strength in 8 weeks, vs +17% without.', src: 'Jensen et al., Br J Sports Med 2014' },
+  },
+  step: {
+    img: '/partner/sidea-step.webp', url: 'https://www.sideaita.it/en/fitness-equipment-categories/step-plyobox-fitness-aerobics/',
+    it: { name: 'Step', why: 'Per i talloni giù dal bordo, lenti, ogni giorno per 12 settimane: l\'82% torna all\'attività di prima. Vale per il dolore a metà tendine.', src: 'Mafi et al. 2001 · Fahlström et al. 2003' },
+    en: { name: 'Step', why: 'For slow heel drops off the edge, every day for 12 weeks: 82% return to their previous activity. Applies to mid-tendon pain.', src: 'Mafi et al. 2001 · Fahlström et al. 2003' },
+  },
+  rullo: {
+    img: '/partner/sidea-rullo.webp', url: 'https://www.sideaita.it/en/fitness-equipment-categories/foam-massage-roller-eva-polyethylene/',
+    it: { name: 'Rullo', why: 'Effetto piccolo, te lo diciamo onestamente: +4% di elasticità subito dopo. Meglio prima di giocare, quando il dolore lo permette.', src: 'Wiewelhove et al., Front Physiol 2019' },
+    en: { name: 'Foam roller', why: 'Small effect, honestly: +4% flexibility right after. Best before playing, when pain allows.', src: 'Wiewelhove et al., Front Physiol 2019' },
+  },
+};
+const SIDEA_BY_INJURY = { ankle: ['tavoletta'], groin: ['elastico'], achilles: ['step'], calf: ['rullo'], hamstring: ['rullo'], quad: ['rullo'], itband: ['rullo'] };
 const APP_STORE_URL = 'https://apps.apple.com/it/app/offside/id6826790586';
 const IS_IOS_WEB = !IS_NATIVE && typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 // Mesi dell'offerta introduttiva (es. 3 x 1 mese = 3). 0 se Apple usa un'altra unità.
@@ -72,7 +108,7 @@ import {
   User, Hand, DotsSixVertical as Grip, MapPin, Phone, Envelope as Mail, Stethoscope, ArrowSquareOut as ExternalLink, MagnifyingGlass as Search,
   Users, SignOut as LogOut, UserPlus, Buildings as Building2, Eye, EyeSlash as EyeOff, Trash, BookOpen,
   Play, Heartbeat, ChartLineUp, Siren, FirstAid, Bell, Stairs, TrafficSignal, ArrowDown, Tag,
-  UserMinus, Gift, CreditCard, LinkSimple, ArrowsClockwise, ChartBar, Key as KeyIcon
+  UserMinus, Gift, CreditCard, LinkSimple, ArrowsClockwise, ChartBar, Key as KeyIcon, Copy
 } from '@phosphor-icons/react';
 
 // Palette "Notte allo stadio": tutta l'app vive su un campo di notte sotto i riflettori.
@@ -3780,6 +3816,65 @@ function SectionTitle({ id, title, hint, className = '', aside }) {
       </div>
       {aside && <div className="flex-shrink-0">{aside}</div>}
     </div>
+  );
+}
+
+// Riquadro partner «Attrezzatura consigliata» (Sidea): etichetta Partner sempre visibile, cosa fa l'attrezzo con la
+// fonte, codice da copiare e link al negozio (si apre nel browser). Compare solo dal 6/12 (isPartnerLive).
+function PartnerGearCard({ keys, isEN, injuryKey }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { trackEvent('partner_gear_shown', { partner: 'sidea', injury: injuryKey }); }, [injuryKey]);
+  const items = keys.map((k) => SIDEA_GEAR[k]).filter(Boolean);
+  if (!items.length) return null;
+  const copy = async () => {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(SIDEA_CODE);
+      setCopied(true); setTimeout(() => setCopied(false), 2000);
+      haptic();
+      trackEvent('partner_code_copied', { partner: 'sidea', injury: injuryKey });
+    } catch (err) {}
+  };
+  const partnerTag = (
+    <span style={{ color: colors.premiumGold, border: '1px solid rgba(245,196,81,0.45)', fontFamily: BRICOLAGE, letterSpacing: '0.14em' }} className="inline-block rounded-full px-2.5 py-1 text-[10px] font-bold uppercase">Partner</span>
+  );
+  return (
+    <section className="mt-2 mb-6" aria-labelledby="sez-attrezzatura-title">
+      <SectionTitle id="sez-attrezzatura" title={<span id="sez-attrezzatura-title">{isEN ? 'Recommended gear' : 'Attrezzatura consigliata'}</span>}
+        hint={isEN ? 'Only tools with a study behind them, for this injury.' : 'Solo attrezzi con uno studio dietro, per questo infortunio.'} aside={partnerTag} />
+      <div className="os-panel p-4 sm:p-5" data-rv="">
+        {items.map((g) => {
+          const t = isEN ? g.en : g.it;
+          return (
+            <div key={g.img} className="flex items-start gap-3.5">
+              <img src={g.img} alt="" width="76" height="76" loading="lazy" decoding="async" className="rounded-2xl flex-shrink-0" style={{ background: '#FFFFFF', width: 76, height: 76, objectFit: 'contain' }} />
+              <div className="min-w-0 flex-1">
+                <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[16px] font-semibold leading-tight">{t.name}<span style={{ color: colors.faint }} className="font-normal"> · Sidea</span></p>
+                <p style={{ color: colors.mutedInk }} className="text-[13px] leading-snug mt-1.5">{t.why}</p>
+                <p style={{ color: colors.faint }} className="text-[11px] leading-snug mt-1.5 flex items-center gap-1"><BookOpen size={12} />{t.src}</p>
+              </div>
+            </div>
+          );
+        })}
+        <div className="flex items-center justify-between gap-3 mt-4 pt-4" style={{ borderTop: `1px solid ${colors.hairline}` }}>
+          <div className="min-w-0">
+            <span style={{ color: colors.faint, letterSpacing: '0.12em' }} className="block text-[10px] font-bold uppercase">{isEN ? 'Offside code' : 'Codice Offside'}</span>
+            <span style={{ fontFamily: BEBAS, color: LED_GREEN, letterSpacing: '0.04em' }} className="block text-[30px] leading-none mt-1">-10%</span>
+          </div>
+          <button type="button" onClick={copy} aria-live="polite" className="os-focus os-chip os-press py-2.5 px-4 text-[14px] font-semibold" style={{ color: LED_GREEN, letterSpacing: '0.06em' }}>
+            {copied ? <Check size={15} /> : <Copy size={15} />}{copied ? (isEN ? 'Copied' : 'Copiato') : SIDEA_CODE}
+          </button>
+        </div>
+        <a href={sideaUrl(items[0].url)} target="_blank" rel="noopener noreferrer sponsored" onClick={() => trackEvent('partner_gear_clicked', { partner: 'sidea', injury: injuryKey })}
+          className="os-focus os-btn os-btn-ghost w-full py-3.5 text-[13px] mt-3">
+          <ExternalLink size={15} />{isEN ? 'See it on Sidea' : 'Vedi su Sidea'}
+        </a>
+        <p style={{ color: colors.faint }} className="text-[10.5px] leading-snug mt-3">
+          {isEN
+            ? 'Partner: Offside earns a commission on purchases made with the code. -10% for private customers on sideaita.it, not on items already on sale.'
+            : 'Partner: Offside riceve una commissione sugli acquisti fatti con il codice. -10% per i privati su sideaita.it, non sugli articoli già in promozione.'}
+        </p>
+      </div>
+    </section>
   );
 }
 
@@ -10810,6 +10905,11 @@ export default function Offside() {
                     )}
                   </>
                 ))}
+
+                {/* Partner Sidea: «Attrezzatura consigliata» in fondo a Oggi, solo negli infortuni con uno studio sull'attrezzo (dal 6/12) */}
+                {trackerChapter === 'oggi' && isPartnerLive() && SIDEA_BY_INJURY[selectedInjury] && (
+                  <div className="mt-7"><PartnerGearCard keys={SIDEA_BY_INJURY[selectedInjury]} isEN={isEN} injuryKey={selectedInjury} /></div>
+                )}
 
                 {trackerChapter === 'fase' && (
                   <>
