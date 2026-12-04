@@ -40,8 +40,11 @@ const BF_WEB_PRICE = { it: '3,99 €', en: '€3.99' }; // mostrato sul sito agl
 // ha uno studio dietro (gli stessi dati del video TikTok del 2/12). Codice OFFSIDE10: -10% su sideaita.it per i
 // privati, non sugli articoli già in promozione. Offside riceve una commissione sugli acquisti con il codice:
 // per questo l'etichetta «Partner» è sempre visibile. Anteprima prima del 6/12: localStorage offside_partner_preview = '1'.
+// Nell'app iPhone è sempre attivo: Apple deve vederlo in revisione (linea guida 2.3.1, niente funzioni nascoste);
+// la versione si rilascia a mano il 6/12 da App Store Connect. Sul sito parte da solo il 6/12.
 const PARTNER_START = new Date(2026, 11, 6); // 6 dicembre 2026, 00:00 ora del telefono
 const isPartnerLive = () => {
+  if (IS_NATIVE) return true;
   try { if (localStorage.getItem('offside_partner_preview') === '1') return true; } catch (err) {}
   return new Date() >= PARTNER_START;
 };
