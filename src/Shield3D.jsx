@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';   // il modello è compresso (EXT_meshopt_compression)
 
 const MODEL_URL = `${import.meta.env.BASE_URL || '/'}models/xbot.glb`;
 const LEVEL_COL = { verde: 0x34c97a, giallo: 0xffb25c, rosso: 0xff6b5e, lock: 0x6f8579 };
@@ -156,7 +157,8 @@ export default function Shield3D({ zones, locked = false, kit, selected = null, 
     const B = {}; let SURF = null, JOINTS = null, mixer = null, decals = [], kitSig = '';
     S.yaw = 0.35; S.yawV = 0; S.drag = null; S.t0 = performance.now(); S.camY = 0.93; S.camD = 3.7;
 
-    new GLTFLoader().load(MODEL_URL, (gl) => {
+    const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+    loader.load(MODEL_URL, (gl) => {
       if (dead) return; const root = gl.scene; holder.add(root);
       root.traverse((o) => { if (o.isBone) B[o.name.replace(/^mixamorig:?/, '')] = o;
         if (o.isMesh) { o.frustumCulled = false;

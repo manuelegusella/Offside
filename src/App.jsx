@@ -8620,6 +8620,38 @@ export default function Offside() {
   const screenTitle = screen === 'regions' ? (regionsTab === 'prevention' ? (isEN ? 'Prevention' : 'Prevenzione') : (isEN ? 'Today' : 'Oggi')) : screen === 'triage' ? (isEN ? 'Not sure what it is?' : 'Non sai cosa hai?') : screen === 'triageResults' ? (isEN ? 'Possible matches' : 'Possibili corrispondenze') : screen === 'firstaid' ? (isEN ? 'First aid' : 'Primi soccorsi') : screen === 'premium' ? 'Premium' : screen === 'shield' ? (isEN ? 'Shield' : 'Scudo') : screen === 'profile' ? (isEN ? 'Your profile' : 'Il tuo profilo') : screen === 'physios' ? (isEN ? 'Physiotherapists' : 'Fisioterapisti') : screen === 'movementScreen' ? (isEN ? 'Movement screening' : 'Screening del movimento') : screen === 'teamRegister' ? (isEN ? 'Register your team' : 'Registra la squadra') : screen === 'teamLogin' ? (isEN ? 'Team login' : 'Accedi alla squadra') : screen === 'teamForgot' ? (isEN ? 'New password' : 'Nuova password') : screen === 'teamDashboard' ? (teamAuth?.teamName || 'Offside Squadre') : screen === 'injuries' ? (selectedRegion && regionLabels[selectedRegion] ? regionLabels[selectedRegion] : (isEN ? 'Injuries' : 'Infortuni')) : (isEN ? 'Your recovery' : 'Il tuo percorso');
 
   // Sessione guidata aperta: quali esercizi, con quali spunte e cosa succede alla fine.
+  // ------------------------------------------------------------------------------------
+  // Scudo 3D: zone da proteggere (calcolo in shield.js). Serve in Home, nella schermata dello Scudo,
+  // in Premium e nella Sessione Scudo, quindi si calcola prima della sessione guidata.
+  // ------------------------------------------------------------------------------------
+  const shieldOn = screen === 'shield' || screen === 'premium' || screen === 'regions' || (session && session.kind === 'shield');
+  const injuryLabelOf = (k) => (HISTORY_EXTRA[k] ? (isEN ? HISTORY_EXTRA[k].en : HISTORY_EXTRA[k].it) : (injuriesData[k] ? injuriesData[k].label : k));
+  const zoneOfKey = (k) => (HISTORY_EXTRA[k] ? HISTORY_EXTRA[k].zone : regionOfInjury(k, injuriesData));
+  const shieldKitEff = shieldKit || DEFAULT_KIT(isEN);
+  const shield = shieldOn ? (() => {
+    const cur = heroKey || null;   // il percorso aperto, come in Home
+    let pain = null;
+    if (cur) {
+      const log = dailyLog[cur] || {};
+      for (let i = 0; i < 14; i++) { const d = new Date(); d.setDate(d.getDate() - i); const e = log[toISODate(d)]; if (e && typeof e.pain === 'number') pain = Math.max(pain ?? 0, e.pain); }
+    }
+    const since7 = Date.now() - 7 * 864e5;
+    const totals = {};
+    Object.keys(preventionData).forEach((z) => { totals[z] = preventionData[z].exercises.length; });
+    return computeShield({
+      history: injuryHistory, currentInjury: cur, currentPain: pain, wellnessLevel: computeWellnessRisk(wellnessCheckins).level,
+      screenings: movementScreenings, preventionProgress, preventionTotals: totals, warmupDays7: warmupLog.filter((d) => new Date(d).getTime() >= since7).length,
+      age: userProfile.age, position: playerPosition, regions, injuryLabel: injuryLabelOf, isEN,
+    });
+  })() : null;
+  // Sessione Scudo (Premium): una sola sessione guidata con gli esercizi di prevenzione delle 3 zone più alte
+  // (2 + 2 + 1), mai della zona dell'infortunio in corso. Cambia da sola quando cambiano le zone.
+  const shieldPlan = shield ? (() => {
+    const curZone = shield.current ? shield.current.zone : null;
+    const zs = Object.keys(shield.zones).sort((a, b) => shield.zones[b].score - shield.zones[a].score).filter((z) => z !== curZone && preventionData[z] && preventionData[z].exercises.length).slice(0, 3);
+    const per = [2, 2, 1];
+    return zs.flatMap((z, i) => preventionData[z].exercises.slice(0, per[i]).map((ex, idx) => ({ zone: z, idx, ex })));
+  })() : [];
   const sessionCfg = (() => {
     if (!session) return null;
     if (session.kind === 'recovery' && injury && phase && phase.exercises.length && !phaseLocked) {
@@ -8661,34 +8693,24 @@ export default function Offside() {
       const rp = preventionProgress[session.key] || {};
       return { title: d.label, tone: 'teal', exercises: d.exercises, doneFlags: d.exercises.map((_, i) => !!rp[i]), onToggle: (i) => togglePreventionExercise(session.key, i), finish: null };
     }
+    if (session.kind === 'shield' && shieldPlan.length) {
+      return {
+        title: isEN ? 'Shield session' : 'Sessione Scudo',
+        tone: 'green',
+        exercises: shieldPlan.map((x) => x.ex),
+        doneFlags: shieldPlan.map((x) => !!(preventionProgress[x.zone] || {})[x.idx]),
+        onToggle: (i) => togglePreventionExercise(shieldPlan[i].zone, shieldPlan[i].idx),
+        finish: null,
+      };
+    }
     return null;
   })();
   if (sessionCfg) lastSessionCfgRef.current = sessionCfg;
   const openSession = (kind, opts = {}) => { haptic([10, 30, 10]); setSession({ kind, ...opts }); };
 
   // ------------------------------------------------------------------------------------
-  // Scudo 3D: zone da proteggere (calcolo in shield.js), storico infortuni, maglia, "Dicci chi sei".
+  // Scudo 3D: schermata, Home, storico infortuni, maglia, "Dicci chi sei" (il calcolo è prima di sessionCfg).
   // ------------------------------------------------------------------------------------
-  const shieldOn = screen === 'shield' || screen === 'premium' || (screen === 'regions' && regionsTab === 'prevention');
-  const injuryLabelOf = (k) => (HISTORY_EXTRA[k] ? (isEN ? HISTORY_EXTRA[k].en : HISTORY_EXTRA[k].it) : (injuriesData[k] ? injuriesData[k].label : k));
-  const zoneOfKey = (k) => (HISTORY_EXTRA[k] ? HISTORY_EXTRA[k].zone : regionOfInjury(k, injuriesData));
-  const shieldKitEff = shieldKit || DEFAULT_KIT(isEN);
-  const shield = shieldOn ? (() => {
-    const cur = heroKey || null;   // il percorso aperto, come in Home
-    let pain = null;
-    if (cur) {
-      const log = dailyLog[cur] || {};
-      for (let i = 0; i < 14; i++) { const d = new Date(); d.setDate(d.getDate() - i); const e = log[toISODate(d)]; if (e && typeof e.pain === 'number') pain = Math.max(pain ?? 0, e.pain); }
-    }
-    const since7 = Date.now() - 7 * 864e5;
-    const totals = {};
-    Object.keys(preventionData).forEach((z) => { totals[z] = preventionData[z].exercises.length; });
-    return computeShield({
-      history: injuryHistory, currentInjury: cur, currentPain: pain, wellnessLevel: computeWellnessRisk(wellnessCheckins).level,
-      screenings: movementScreenings, preventionProgress, preventionTotals: totals, warmupDays7: warmupLog.filter((d) => new Date(d).getTime() >= since7).length,
-      age: userProfile.age, position: playerPosition, regions, injuryLabel: injuryLabelOf, isEN,
-    });
-  })() : null;
   const SH_COL = { rosso: colors.red, giallo: colors.orange, verde: colors.accent };
   const shLevel = (l) => (isEN ? { rosso: 'Protect now', giallo: 'Keep an eye on it', verde: 'OK for now' } : { rosso: 'Da blindare', giallo: 'Da curare', verde: 'Ok per ora' })[l] || '';
   const shSide = (s) => (s === 'L' ? (isEN ? 'left side' : 'lato sinistro') : s === 'R' ? (isEN ? 'right side' : 'lato destro') : s === 'B' ? (isEN ? 'both sides' : 'entrambi i lati') : s === '?' ? (isEN ? 'side not sure' : 'lato non ricordato') : '');
@@ -8708,10 +8730,10 @@ export default function Offside() {
     if (!z) return isEN ? 'All your areas are green' : 'Tutte le tue zone sono in verde';
     return `${isEN ? 'Priority' : 'Priorità'}: ${zoneName(z, shield.zones[z].side)}`;
   };
-  const openShield = (from) => {
+  const openShield = (from, zone = null) => {
     haptic(8);
     shieldFromRef.current = from || screen;
-    setShieldZone(null); setHistoryDel(null);
+    setShieldZone(zone); setHistoryDel(null);
     trackEvent('shield_opened', { from: from || screen, premium: premiumUnlocked ? 1 : 0 });
     setScreen('shield');
   };
@@ -8764,24 +8786,123 @@ export default function Offside() {
     }
   };
 
+  const SHIELD_PANEL_BG = 'radial-gradient(110% 70% at 50% 0%, rgba(52,201,122,0.16), rgba(4,10,7,0) 62%), radial-gradient(80% 50% at 50% 100%, rgba(114,230,242,0.10), rgba(4,10,7,0) 70%), #050B08';
+  const SHIELD_GRID = { backgroundImage: 'linear-gradient(rgba(125,255,168,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(125,255,168,0.05) 1px, transparent 1px)', backgroundSize: '28px 28px', WebkitMaskImage: 'radial-gradient(80% 70% at 50% 45%, #000 35%, transparent 100%)', maskImage: 'radial-gradient(80% 70% at 50% 45%, #000 35%, transparent 100%)' };
+  const shieldNo3D = (h) => (
+    <div className="flex flex-col items-center justify-center text-center gap-2 px-6" style={{ height: h }}>
+      <Cube size={28} color={LED_TEAL} />
+      <p style={{ color: colors.mutedInk }} className="text-[13px] leading-snug max-w-[28ch]">{isEN ? '3D is not available on this device: your areas are listed below.' : 'Il 3D non è disponibile su questo telefono: trovi le tue zone qui sotto.'}</p>
+    </div>
+  );
+  const shield3D = (h, extra) => (shield3dFailed ? shieldNo3D(Math.min(h, 200)) : (
+    <LocalBoundary fallback={shieldNo3D(Math.min(h, 200))} onFail={() => setShield3dFailed(true)}>
+      <React.Suspense fallback={<ShieldLoading height={h} isEN={isEN} />}>
+        <Shield3D zones={shield.zones} kit={shieldKitEff} onFail={() => setShield3dFailed(true)} height={h} labels={regionLabels} isEN={isEN} {...extra} />
+      </React.Suspense>
+    </LocalBoundary>
+  ));
+  const kitButton = (
+    <button type="button" onClick={() => { haptic(8); setKitOpen(true); }} className="os-focus os-press pointer-events-auto inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-bold flex-shrink-0" style={{ background: 'rgba(4,10,7,0.62)', border: '1px solid rgba(125,255,168,0.3)', color: LED_GREEN, backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
+      <TShirt size={14} />{isEN ? 'Kit' : 'Maglia'}
+    </button>
+  );
+
+  // Lo Scudo in Home: protagonista se non c'è un infortunio in corso, subito sotto il percorso se c'è.
+  const renderShieldHome = (compact) => {
+    const sh = shield;
+    if (!sh) return null;
+    const curZone = sh.current ? sh.current.zone : null;
+    const first = compact ? (sh.top.find((z) => z !== curZone) || null) : (sh.top[0] || null);
+    const fz = first ? sh.zones[first] : null;
+    const h3d = compact ? 300 : 350;
+    return (
+      <section data-rv="" aria-label={isEN ? '3D Shield' : 'Scudo 3D'} className={`relative overflow-hidden rounded-[28px] ${compact ? 'mt-4' : 'mb-3'}`} style={{ background: SHIELD_PANEL_BG, border: '1px solid rgba(125,255,168,0.16)', boxShadow: '0 24px 60px -36px rgba(125,255,168,0.5)' }}>
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none" style={SHIELD_GRID} />
+        <div className="relative flex items-start justify-between gap-3 px-4 pt-4">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2">
+              <span style={{ color: LED_GREEN, fontFamily: BRICOLAGE, letterSpacing: '0.16em' }} className="text-[10.5px] font-bold uppercase">{isEN ? '3D Shield' : 'Scudo 3D'}</span>
+              {premiumUnlocked && <span className="os-led-chip" style={{ fontSize: 10.5 }}><Check size={10} weight="bold" />{isEN ? 'Full' : 'Completo'}</span>}
+            </p>
+            <h2 style={{ fontFamily: BRICOLAGE, color: '#FFFFFF', letterSpacing: '-0.015em' }} className="text-[20px] font-bold leading-tight mt-1">
+              {compact ? (isEN ? 'While you recover' : 'Mentre recuperi') : (isEN ? 'Your areas to protect' : 'Le tue zone da proteggere')}
+            </h2>
+            <p style={{ color: 'rgba(215,225,234,0.7)' }} className="text-[12.5px] leading-snug mt-0.5">
+              {compact ? (isEN ? 'The other areas to keep strong' : 'Le altre zone da tenere forti') : (isEN ? 'From your past injuries and your data' : 'Dai tuoi infortuni passati e dai tuoi dati')}
+            </p>
+          </div>
+          {kitButton}
+        </div>
+        <div className="relative -mt-1">
+          {shield3D(h3d, { selected: null, onSelect: (z) => { if (z) openShield('regions', z); } })}
+          {!shield3dFailed && (
+            <p aria-hidden="true" className="absolute bottom-2 left-0 right-0 flex items-center justify-center gap-1.5 text-[11px] pointer-events-none" style={{ color: 'rgba(215,225,234,0.55)' }}>
+              <HandTap size={13} />{isEN ? 'Tap an area' : 'Tocca una zona'}
+            </p>
+          )}
+        </div>
+        <div className="relative px-4 pb-4 pt-1">
+          {fz ? (
+            <button type="button" onClick={() => openShield('regions', first)} className="os-focus os-press [--press:0.985] w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left" style={{ background: 'rgba(0,0,0,0.38)', border: `1px solid ${SH_COL[fz.level]}55` }}>
+              <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: SH_COL[fz.level], boxShadow: `0 0 10px ${SH_COL[fz.level]}` }} />
+              <span className="flex-1 min-w-0">
+                <span className="block text-[10.5px] font-bold uppercase tracking-wider" style={{ color: colors.mutedInk }}>{compact ? (isEN ? 'Keep an eye on' : 'Da tenere d\'occhio') : (isEN ? 'Priority' : 'Priorità')}</span>
+                <span className="block text-[14.5px] font-bold leading-snug" style={{ color: '#FFFFFF', fontFamily: BRICOLAGE }}>{zoneName(first, fz.side)}</span>
+              </span>
+              {shChip(fz.level)}
+            </button>
+          ) : injuryHistory.length === 0 ? (
+            <button type="button" onClick={() => openHistoryAdd()} className="os-focus os-press [--press:0.985] w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left" style={{ background: 'rgba(0,0,0,0.38)', border: '1px solid rgba(114,230,242,0.3)' }}>
+              <span className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(114,230,242,0.12)' }}><Plus size={16} color={LED_TEAL} /></span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[14px] font-bold leading-snug" style={{ color: '#FFFFFF', fontFamily: BRICOLAGE }}>{isEN ? 'Add your past injuries' : 'Aggiungi i tuoi infortuni passati'}</span>
+                <span className="block text-[12px] leading-snug mt-0.5" style={{ color: colors.mutedInk }}>{isEN ? 'A past injury is the main risk factor: the Shield builds on it.' : 'Un infortunio passato è il primo fattore di rischio: lo Scudo parte da lì.'}</span>
+              </span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-3 rounded-2xl px-3.5 py-3" style={{ background: 'rgba(0,0,0,0.38)', border: `1px solid ${colors.accent}44` }}>
+              <ShieldCheck size={18} color={colors.accent} className="flex-shrink-0" />
+              <span className="text-[13px] leading-snug" style={{ color: '#D7E1EA' }}>{compact ? (isEN ? 'The other areas are green: keep them strong with prevention.' : 'Le altre zone sono in verde: tienile forti con la prevenzione.') : (isEN ? 'All your areas are green right now.' : 'Adesso tutte le tue zone sono in verde.')}</span>
+            </div>
+          )}
+          <div className={`grid gap-2 mt-2.5 ${premiumUnlocked && shieldPlan.length ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {premiumUnlocked && shieldPlan.length > 0 && (
+              <button type="button" onClick={() => { trackEvent('shield_plan_started', { from: 'home' }); openSession('shield'); }} className="os-focus os-btn os-btn-primary py-3 text-[13px] uppercase tracking-wide">
+                <Play size={14} weight="fill" />{isEN ? 'Shield session' : 'Sessione Scudo'}
+              </button>
+            )}
+            <button type="button" onClick={() => openShield('regions')} className="os-focus os-btn os-btn-dark py-3 text-[13px]">
+              {isEN ? 'Open your Shield' : 'Apri il tuo Scudo'}<ArrowRight size={14} />
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  };
+
   const renderShield = () => {
     const sh = shield;
     if (!sh) return null;
-    const locked = !premiumUnlocked;
-    const detailKey = locked ? null : (shieldZone || sh.top[0] || null);
+    const isPrem = premiumUnlocked;
+    const detailKey = shieldZone || sh.top[0] || null;
     const dz = detailKey ? sh.zones[detailKey] : null;
     const h3d = 460;
     const rank = (r) => (r.strong ? 2 : r.base ? 0 : 1);
-    const reasons = dz ? [...dz.plus].sort((a, b) => rank(b) - rank(a)) : [];
+    const allReasons = dz ? [...dz.plus].sort((a, b) => rank(b) - rank(a)) : [];
+    // Gratis: i tuoi motivi (storico, percorso in corso) + il primo dato da uno studio. Premium: tutti.
+    const freeReasons = (() => { const strong = allReasons.filter((r) => r.strong); const rest = allReasons.filter((r) => !r.strong); return [...strong, ...rest.slice(0, 1)]; })();
+    const reasons = isPrem ? allReasons : freeReasons;
+    const hiddenReasons = allReasons.length - reasons.length;
     const isCurZone = !!(dz && sh.current && sh.current.zone === detailKey);
     const prevCount = detailKey && preventionData[detailKey] ? preventionData[detailKey].exercises.length : 0;
     const suggestions = Object.keys(injuryDates || {}).filter((k) => injuriesData[k] && k !== (sh.current && sh.current.key) && WATCH[k] && !HISTORY_SKIP.includes(k) && !injuryHistory.some((x) => x.key === k));
     const whenLabel = (key) => { const o = WHEN_OPTIONS.find((w) => w.key === key); return o ? (isEN ? o.en : o.it) : ''; };
-    const noD = (
-      <div className="flex flex-col items-center justify-center text-center gap-2 px-6" style={{ height: 200 }}>
-        <Cube size={28} color={LED_TEAL} />
-        <p style={{ color: colors.mutedInk }} className="text-[13px] leading-snug max-w-[28ch]">{isEN ? '3D is not available on this device: your areas are listed below.' : 'Il 3D non è disponibile su questo telefono: trovi le tue zone qui sotto.'}</p>
-      </div>
+    const premiumRow = (text, source) => (
+      <button type="button" onClick={() => goPremium(source)} className="os-focus os-press [--press:0.985] w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 mt-3 text-left" style={{ background: 'rgba(245,196,81,0.06)', border: '1px solid rgba(245,196,81,0.28)' }}>
+        <Lock size={13} weight="fill" color={colors.premiumGold} className="flex-shrink-0" />
+        <span className="flex-1 text-[12.5px] leading-snug" style={{ color: '#E9DDB8' }}>{text}</span>
+        <span style={{ color: colors.premiumGold, fontFamily: BRICOLAGE }} className="text-[10px] font-bold uppercase tracking-[0.12em] flex-shrink-0">Premium</span>
+      </button>
     );
     const reasonRow = (r, i, color) => (
       <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug" style={{ color: r.strong ? colors.ink : '#C9D6CF' }}>
@@ -8789,51 +8910,32 @@ export default function Offside() {
         <span>{r.t}{srcChip(r.src)}</span>
       </li>
     );
+    const planZones = [...new Set(shieldPlan.map((x) => x.zone))];
     return (
       <div>
         <div data-rv="" className="mb-4">
           <div className="flex items-center gap-2 mb-2">
             <span style={{ color: LED_GREEN, fontFamily: BRICOLAGE, letterSpacing: '0.16em' }} className="text-[10.5px] font-bold uppercase">{isEN ? '3D Shield' : 'Scudo 3D'}</span>
-            {locked
-              ? <span style={{ background: GOLD_GRADIENT, color: '#0B121A', fontFamily: BRICOLAGE }} className="rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.12em]">Premium</span>
-              : <span className="os-led-chip" style={{ fontSize: 11 }}><Check size={10} weight="bold" />{isEN ? 'Active' : 'Attivo'}</span>}
+            {isPrem
+              ? <span className="os-led-chip" style={{ fontSize: 11 }}><Check size={10} weight="bold" />{isEN ? 'Full' : 'Completo'}</span>
+              : <span style={{ color: LED_TEAL, border: '1px solid rgba(114,230,242,0.4)', fontFamily: BRICOLAGE }} className="rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.12em]">{isEN ? 'Basic · free' : 'Base · gratis'}</span>}
           </div>
           <h1 style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.025em' }} className="text-[30px] min-[380px]:text-[33px] font-bold leading-[1.02]">{isEN ? 'Your areas to protect' : 'Le tue zone da proteggere'}</h1>
           <p style={{ color: colors.mutedInk }} className="text-[13.5px] leading-snug mt-1.5">{isEN ? 'Built from your past injuries, your current recovery, check-ins and screenings. Everything stays on your phone.' : 'Costruito con i tuoi infortuni passati, il percorso in corso, i check-in e gli screening. Tutto resta sul telefono.'}</p>
         </div>
 
-        <div data-rv="" className="relative overflow-hidden rounded-[28px] mb-4" style={{ background: 'radial-gradient(110% 70% at 50% 0%, rgba(52,201,122,0.16), rgba(4,10,7,0) 62%), radial-gradient(80% 50% at 50% 100%, rgba(114,230,242,0.10), rgba(4,10,7,0) 70%), #050B08', border: '1px solid rgba(125,255,168,0.14)' }}>
-          <div aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ backgroundImage: 'linear-gradient(rgba(125,255,168,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(125,255,168,0.05) 1px, transparent 1px)', backgroundSize: '28px 28px', WebkitMaskImage: 'radial-gradient(80% 70% at 50% 45%, #000 35%, transparent 100%)', maskImage: 'radial-gradient(80% 70% at 50% 45%, #000 35%, transparent 100%)' }} />
-          {shield3dFailed ? noD : (
-            <LocalBoundary fallback={noD} onFail={() => setShield3dFailed(true)}>
-              <React.Suspense fallback={<ShieldLoading height={h3d} isEN={isEN} />}>
-                <Shield3D
-                  zones={sh.zones}
-                  locked={locked}
-                  kit={shieldKitEff}
-                  selected={locked ? null : shieldZone}
-                  onSelect={locked ? (z) => { if (z) goPremium('shield_body'); } : selectShieldZone}
-                  onFail={() => setShield3dFailed(true)}
-                  height={h3d}
-                  labels={regionLabels}
-                  isEN={isEN}
-                />
-              </React.Suspense>
-            </LocalBoundary>
-          )}
+        <div data-rv="" className="relative overflow-hidden rounded-[28px] mb-4" style={{ background: SHIELD_PANEL_BG, border: '1px solid rgba(125,255,168,0.14)' }}>
+          <div aria-hidden="true" className="absolute inset-0 pointer-events-none" style={SHIELD_GRID} />
+          {shield3D(h3d, { selected: shieldZone, onSelect: selectShieldZone })}
           <div className="absolute left-3 right-3 top-3 flex items-start justify-between gap-2 pointer-events-none">
             <div className="flex flex-col gap-1 rounded-2xl px-2.5 py-2" style={{ background: 'rgba(4,10,7,0.62)', border: '1px solid rgba(255,255,255,0.08)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
-              {locked ? (
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: colors.premiumGold }}><Lock size={11} weight="fill" />{isEN ? 'Locked · Premium' : 'Bloccato · Premium'}</span>
-              ) : ['rosso', 'giallo', 'verde'].map((l) => (
+              {['rosso', 'giallo', 'verde'].map((l) => (
                 <span key={l} className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: '#D7E1EA' }}>
                   <span className="w-2 h-2 rounded-full" style={{ background: SH_COL[l], boxShadow: `0 0 8px ${SH_COL[l]}` }} />{shLevel(l)}
                 </span>
               ))}
             </div>
-            <button type="button" onClick={() => { haptic(8); setKitOpen(true); }} className="os-focus os-press pointer-events-auto inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-bold" style={{ background: 'rgba(4,10,7,0.62)', border: '1px solid rgba(125,255,168,0.3)', color: LED_GREEN, backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
-              <TShirt size={14} />{isEN ? 'Kit' : 'Maglia'}
-            </button>
+            {kitButton}
           </div>
           {!shield3dFailed && (
             <p aria-hidden="true" className="absolute bottom-3 left-0 right-0 flex items-center justify-center gap-1.5 text-[11px] pointer-events-none" style={{ color: 'rgba(215,225,234,0.6)' }}>
@@ -8853,18 +8955,7 @@ export default function Offside() {
           </button>
         )}
 
-        {locked ? (
-          <div className="relative mb-7">
-            <PremiumLockCard
-              icon={ShieldCheck}
-              badge={isEN ? 'New' : 'Novità'}
-              title={isEN ? 'Unlock your Shield' : 'Sblocca il tuo Scudo'}
-              text={isEN ? 'Your areas in green, yellow and red, the reasons with the studies behind them, and the right session for each one. Your history stays free.' : 'Le tue zone in verde, giallo e rosso, il perché con gli studi dietro e la sessione giusta per ognuna. Lo storico resta gratis.'}
-              cta={isEN ? 'Unlock Premium' : 'Sblocca Premium'}
-              onUnlock={() => goPremium('shield')}
-            />
-          </div>
-        ) : dz ? (
+        {dz ? (
           <div data-rv="" className="os-panel-flat p-4 mb-7" style={{ borderColor: `${SH_COL[dz.level]}44` }}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -8873,7 +8964,7 @@ export default function Offside() {
               </div>
               {shChip(dz.level)}
             </div>
-            {SHIELD_SIDED[detailKey] && (
+            {isPrem && SHIELD_SIDED[detailKey] && (
               <div className="grid grid-cols-2 gap-2 mt-3">
                 {['L', 'R'].map((s) => {
                   const lv = s === 'L' ? dz.levelL : dz.levelR;
@@ -8906,6 +8997,12 @@ export default function Offside() {
                 <Play size={16} weight="fill" />{isEN ? `Train this area · ${prevCount} exercises` : `Allena questa zona · ${prevCount} esercizi`}
               </button>
             )}
+            {!isPrem && premiumRow(
+              hiddenReasons > 1 ? (isEN ? `${hiddenReasons} more reasons with the studies, and left vs right` : `Altri ${hiddenReasons} motivi con gli studi, e sinistra contro destra`)
+                : hiddenReasons === 1 ? (isEN ? 'One more reason with the studies, and left vs right' : 'Un altro motivo con gli studi, e sinistra contro destra')
+                : (isEN ? 'Left vs right for every area' : 'Sinistra contro destra per ogni zona'),
+              'shield_detail',
+            )}
           </div>
         ) : (
           <div data-rv="" className="os-panel-flat p-4 mb-7" style={{ borderColor: `${colors.accent}44` }}>
@@ -8914,7 +9011,7 @@ export default function Offside() {
           </div>
         )}
 
-        {!locked && sh.top.length > 1 && (
+        {sh.top.length > 1 && (
           <>
             <SectionTitle title={isEN ? 'Your priorities' : 'Le tue priorità'} hint={isEN ? 'Tap one to see it on the body.' : 'Toccane una per vederla sul corpo.'} />
             <div data-rv="" className="os-panel-flat overflow-hidden mb-7">
@@ -8935,7 +9032,38 @@ export default function Offside() {
           </>
         )}
 
-        {!locked && !sh.personal && (
+        {shieldPlan.length > 0 && (
+          <div data-rv="" className={`${isPrem ? 'os-pitch' : 'os-pitch-gold'} os-floodsweep p-5 mb-7`}>
+            <PitchArc size={190} />
+            <div className="relative flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p style={{ color: isPrem ? LED_GREEN : colors.premiumGold, fontFamily: BRICOLAGE, letterSpacing: '0.16em' }} className="text-[10.5px] font-bold uppercase">{isEN ? 'Shield session' : 'Sessione Scudo'}</p>
+                <p style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }} className="text-[19px] font-bold leading-tight mt-1">{isEN ? `${shieldPlan.length} exercises for your areas` : `${shieldPlan.length} esercizi per le tue zone`}</p>
+                <p style={{ color: 'rgba(255,255,255,0.72)' }} className="text-[12.5px] leading-snug mt-1">{planZones.map((z) => regionLabels[z]).join(' · ')}</p>
+              </div>
+              {!isPrem && <span style={{ background: GOLD_GRADIENT, color: '#0B121A', fontFamily: BRICOLAGE }} className="rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.12em] flex-shrink-0">Premium</span>}
+            </div>
+            <ul className="relative mt-3 space-y-1.5">
+              {shieldPlan.map((x, i) => (
+                <li key={`${x.zone}-${x.idx}`} className="flex items-center gap-2.5 text-[13px]" style={{ color: '#E6EEF3' }}>
+                  <span style={{ fontFamily: BEBAS, color: isPrem ? LED_GREEN : colors.premiumGold }} className="text-[17px] leading-none w-5 os-tabular">{i + 1}</span>
+                  <span className={`flex-1 min-w-0 truncate ${isPrem ? '' : 'select-none'}`} style={isPrem ? undefined : { filter: 'blur(4px)' }} aria-hidden={isPrem ? undefined : 'true'}>{String(x.ex.text || '').replace(/\s*\([^)]*\)\s*$/, '')}</span>
+                  <span className="text-[11px] flex-shrink-0" style={{ color: 'rgba(255,255,255,0.55)' }}>{regionLabels[x.zone]}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="relative text-[12px] leading-snug mt-3" style={{ color: 'rgba(255,255,255,0.65)' }}>{isEN ? 'One guided session with the right exercises for your highest areas. It updates by itself when your Shield changes.' : 'Una sola sessione guidata con gli esercizi giusti per le tue zone più alte. Si aggiorna da sola quando cambia lo Scudo.'}</p>
+            {isPrem ? (
+              <button type="button" onClick={() => { trackEvent('shield_plan_started', { from: 'shield' }); openSession('shield'); }} className="os-focus os-btn os-btn-primary relative w-full py-3.5 mt-4 text-[14px] uppercase tracking-wide">
+                <Play size={16} weight="fill" />{isEN ? 'Start the session' : 'Inizia la sessione'}
+              </button>
+            ) : (
+              <div className="relative mt-4"><GoldButton full onClick={() => goPremium('shield_plan')}><Lock size={13} weight="fill" />{isEN ? 'Unlock with Premium' : 'Sblocca con Premium'}</GoldButton></div>
+            )}
+          </div>
+        )}
+
+        {!sh.personal && (
           <div data-rv="" className="os-pitch-teal p-5 mb-7">
             <PitchArc size={180} />
             <p className="relative text-[18px] font-bold leading-tight" style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }}>{isEN ? 'Make the Shield yours' : 'Rendi lo Scudo tuo'}</p>
@@ -8943,8 +9071,8 @@ export default function Offside() {
             <div className="relative mt-3 space-y-2">
               {[
                 { icon: Plus, label: isEN ? 'Your past injuries' : 'I tuoi infortuni passati', on: () => openHistoryAdd() },
-                { icon: Heartbeat, label: isEN ? "Today's check-in" : 'Il check-in di oggi', on: () => { navKindRef.current = 'back'; setScreen('regions'); } },
-                { icon: Camera, label: isEN ? 'Movement screening' : 'Lo screening del movimento', on: () => setScreen('movementScreen') },
+                { icon: Heartbeat, label: isEN ? 'Your age, in your profile' : 'La tua età, nel profilo', on: () => setScreen('profile') },
+                ...(isPrem ? [{ icon: Camera, label: isEN ? 'Movement screening' : 'Lo screening del movimento', on: () => setScreen('movementScreen') }] : []),
               ].map((a) => (
                 <button key={a.label} type="button" onClick={a.on} className="os-focus os-press [--press:0.985] w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left" style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.12)' }}>
                   <a.icon size={17} color={LED_TEAL} /><span className="flex-1 text-[14px] font-bold" style={{ color: '#FFFFFF' }}>{a.label}</span><ChevronRight size={15} color="rgba(255,255,255,0.6)" />
@@ -8954,7 +9082,7 @@ export default function Offside() {
           </div>
         )}
 
-        <SectionTitle id="shield-history" title={isEN ? 'Your injury history' : 'Il tuo storico infortuni'} hint={isEN ? 'A past injury is the main risk factor: add yours, old ones too. It stays free.' : 'Un infortunio passato è il primo fattore di rischio: aggiungi i tuoi, anche quelli vecchi. È gratis.'} />
+        <SectionTitle id="shield-history" title={isEN ? 'Your injury history' : 'Il tuo storico infortuni'} hint={isEN ? 'A past injury is the main risk factor: add yours, old ones too.' : 'Un infortunio passato è il primo fattore di rischio: aggiungi i tuoi, anche quelli vecchi.'} />
         <div data-rv="" className="os-panel-flat overflow-hidden mb-3">
           {injuryHistory.length === 0 && (
             <p className="px-4 pt-4 pb-1 text-[13px] leading-snug" style={{ color: colors.mutedInk }}>{isEN ? 'Nothing here yet. Add every injury that kept you out, even years ago.' : 'Ancora vuoto. Aggiungi ogni infortunio che ti ha tenuto fuori, anche di anni fa.'}</p>
@@ -8999,48 +9127,41 @@ export default function Offside() {
         {sh.watch.length > 0 && (
           <>
             <SectionTitle title={isEN ? 'What to watch out for' : 'A cosa stare attento'} hint={isEN ? 'After each of your injuries: what the studies say and what to train.' : 'Dopo ognuno dei tuoi infortuni: cosa dicono gli studi e cosa allenare.'} />
-            {locked ? (
-              <div className="relative mb-7">
-                <PremiumLockCard
-                  icon={ShieldAlert}
-                  title={isEN ? (sh.watch.length === 1 ? '1 thing to watch out for' : `${sh.watch.length} things to watch out for`) : (sh.watch.length === 1 ? '1 cosa a cui stare attento' : `${sh.watch.length} cose a cui stare attento`)}
-                  text={isEN ? 'With Premium: what each injury leaves behind, with the numbers from the studies and what to train.' : 'Con Premium: cosa lascia ogni infortunio, con i numeri degli studi e cosa allenare.'}
-                  cta={isEN ? 'Unlock Premium' : 'Sblocca Premium'}
-                  onUnlock={() => goPremium('shield_watch')}
-                  preview={sh.watch.map((w) => `${isEN ? 'After' : 'Dopo'}: ${w.label}`)}
-                />
-              </div>
-            ) : (
-              <div className="space-y-3 mb-7">
-                {sh.watch.map((w) => {
-                  const notes = w.notes.length ? w.notes : [{ t: isEN ? 'No specific extra risk is documented: keep the area strong with its prevention.' : 'Non è documentato un rischio in più specifico: tieni forte la zona con la sua prevenzione.', src: null }];
-                  const sideTxt = SHIELD_SIDED[w.zone] && (w.side === 'L' || w.side === 'R') ? ` · ${shSide(w.side)}` : '';
-                  return (
-                    <div key={w.id} data-rv="" className="os-panel-flat p-4">
-                      <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: LED_TEAL }}>{isEN ? 'After' : 'Dopo'}</p>
-                      <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[16px] font-bold leading-snug mt-0.5">{w.label}{sideTxt}</p>
-                      <ul className="mt-2.5 space-y-2">
-                        {notes.map((n, i) => (
-                          <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug" style={{ color: '#C9D6CF' }}>
-                            <ShieldAlert size={15} color={colors.orange} className="mt-[2px] flex-shrink-0" /><span>{n.t}{srcChip(n.src)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      {w.fix && (
-                        <div className="mt-3 rounded-2xl p-3" style={{ background: 'rgba(114,230,242,0.06)', border: '1px solid rgba(114,230,242,0.18)' }}>
-                          <p className="text-[13px] leading-snug" style={{ color: colors.ink }}><ShieldCheck size={14} color={LED_TEAL} className="inline -mt-0.5 mr-1.5" />{w.fix.t}{srcChip(w.fix.src)}</p>
-                        </div>
-                      )}
-                      {preventionData[w.zone] && !(sh.current && sh.current.zone === w.zone) && (
-                        <button type="button" onClick={() => { trackEvent('shield_session_started', { zone: w.zone, from: 'watch' }); openSession('prevention', { key: w.zone }); }} className="os-focus inline-flex items-center gap-1.5 mt-2 text-[13px] font-bold py-1.5" style={{ color: LED_TEAL }}>
-                          <Play size={13} weight="fill" />{isEN ? `Train: ${regionLabels[w.zone].toLowerCase()}` : `Allena: ${regionLabels[w.zone].toLowerCase()}`}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <div className="space-y-3 mb-7">
+              {sh.watch.map((w) => {
+                const all = w.notes.length ? w.notes : [{ t: isEN ? 'No specific extra risk is documented: keep the area strong with its prevention.' : 'Non è documentato un rischio in più specifico: tieni forte la zona con la sua prevenzione.', src: null }];
+                const notes = isPrem ? all : all.slice(0, 1);
+                const moreNotes = all.length - notes.length, moreFix = !isPrem && !!w.fix;
+                const lockTxt = isEN
+                  ? (moreFix ? (moreNotes > 1 ? `${moreNotes} more facts and the programme that lowers this risk` : moreNotes === 1 ? 'One more fact and the programme that lowers this risk' : 'The programme that lowers this risk, with the numbers') : (moreNotes > 1 ? `${moreNotes} more facts from the studies` : 'One more fact from the studies'))
+                  : (moreFix ? (moreNotes > 1 ? `Altri ${moreNotes} dati e il programma che abbassa questo rischio` : moreNotes === 1 ? 'Un altro dato e il programma che abbassa questo rischio' : 'Il programma che abbassa questo rischio, con i numeri') : (moreNotes > 1 ? `Altri ${moreNotes} dati dagli studi` : 'Un altro dato dagli studi'));
+                const sideTxt = SHIELD_SIDED[w.zone] && (w.side === 'L' || w.side === 'R') ? ` · ${shSide(w.side)}` : '';
+                return (
+                  <div key={w.id} data-rv="" className="os-panel-flat p-4">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: LED_TEAL }}>{isEN ? 'After' : 'Dopo'}</p>
+                    <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[16px] font-bold leading-snug mt-0.5">{w.label}{sideTxt}</p>
+                    <ul className="mt-2.5 space-y-2">
+                      {notes.map((n, i) => (
+                        <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug" style={{ color: '#C9D6CF' }}>
+                          <ShieldAlert size={15} color={colors.orange} className="mt-[2px] flex-shrink-0" /><span>{n.t}{srcChip(n.src)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {isPrem && w.fix && (
+                      <div className="mt-3 rounded-2xl p-3" style={{ background: 'rgba(114,230,242,0.06)', border: '1px solid rgba(114,230,242,0.18)' }}>
+                        <p className="text-[13px] leading-snug" style={{ color: colors.ink }}><ShieldCheck size={14} color={LED_TEAL} className="inline -mt-0.5 mr-1.5" />{w.fix.t}{srcChip(w.fix.src)}</p>
+                      </div>
+                    )}
+                    {preventionData[w.zone] && !(sh.current && sh.current.zone === w.zone) && (
+                      <button type="button" onClick={() => { trackEvent('shield_session_started', { zone: w.zone, from: 'watch' }); openSession('prevention', { key: w.zone }); }} className="os-focus inline-flex items-center gap-1.5 mt-2 text-[13px] font-bold py-1.5" style={{ color: LED_TEAL }}>
+                        <Play size={13} weight="fill" />{isEN ? `Train: ${regionLabels[w.zone].toLowerCase()}` : `Allena: ${regionLabels[w.zone].toLowerCase()}`}
+                      </button>
+                    )}
+                    {!isPrem && (moreNotes > 0 || moreFix) && premiumRow(lockTxt, 'shield_watch')}
+                  </div>
+                );
+              })}
+            </div>
           </>
         )}
 
@@ -9051,6 +9172,11 @@ export default function Offside() {
               ? 'The Shield ranks the areas to protect using what you have entered in Offside: past injuries, current recovery, pain you logged, check-ins, screenings, prevention done, age and position. The numbers come from the studies cited; the weights are a cautious choice by Offside. It does not predict injuries: no test can (Bahr 2016). Everything stays on your phone. Educational information: it does not replace the advice of a doctor or physiotherapist.'
               : 'Lo Scudo mette in ordine le zone da proteggere con quello che hai messo in Offside: infortuni passati, percorso in corso, dolore segnato, check-in, screening, prevenzione fatta, età e ruolo. I numeri vengono dagli studi citati, i pesi sono una scelta prudente di Offside. Non prevede gli infortuni: nessun test ci riesce (Bahr 2016). Tutto resta sul tuo telefono. Informazioni a scopo educativo: non sostituiscono il parere di un medico o di un fisioterapista.'}
           </p>
+          {!isPrem && (
+            <p className="text-[12.5px] leading-relaxed mt-2" style={{ color: colors.mutedInk }}>
+              {isEN ? 'Free: the map, your priorities, your history, the main reason for each area and the prevention exercises. Premium adds every reason with the studies, left vs right, the programmes after each injury and the Shield session.' : 'Gratis: la mappa, le priorità, lo storico, il motivo principale di ogni zona e gli esercizi di prevenzione. Premium aggiunge tutti i motivi con gli studi, sinistra contro destra, i programmi dopo ogni infortunio e la Sessione Scudo.'}
+            </p>
+          )}
           <div className="mt-1">{renderSourcesLink('g:scudo', null, LED_TEAL)}</div>
         </div>
       </div>
@@ -9347,6 +9473,7 @@ export default function Offside() {
                   </div>
                 )}
                 <div className="mt-3">{renderRedFlagsBar()}</div>
+                {renderShieldHome(true)}
               </div>
             ) : (selectedInjury && injuriesData[selectedInjury] && !injuryDates[selectedInjury]) ? (
               <div data-rv="" className="os-pitch os-floodsweep p-5 mb-4">
@@ -9359,48 +9486,17 @@ export default function Offside() {
                 </button>
               </div>
             ) : (
-              <div data-rv="" className="os-pitch os-floodsweep p-5 mb-4">
-                <PitchArc size={210} />
-                <p style={{ fontFamily: BEBAS, color: '#FFFFFF', textShadow: '0 0 40px rgba(125,255,168,0.25)' }} className="relative text-[78px] leading-[0.82]">
-                  <span className="os-sr">{isEN ? 'On the pitch' : 'In campo'}</span>
-                  <span aria-hidden="true"><SplitWords text={isEN ? 'ON THE PITCH' : 'IN CAMPO'} base={120} /></span>
-                </p>
-                <p style={{ color: 'rgba(255,255,255,0.78)' }} className="relative text-[14px] leading-relaxed mt-3 max-w-[34ch]">
-                  {isEN ? 'No active injury. Keep it that way: a few minutes of prevention are enough.' : 'Nessun infortunio in corso. Tienilo così: bastano pochi minuti di prevenzione.'}
-                </p>
-                <div className="relative mt-4 flex items-end justify-between gap-3">
-                  <div className="flex gap-1.5" role="img" aria-label={isEN ? `Warm-ups this week: ${warmupWeekCount}` : `Riscaldamenti questa settimana: ${warmupWeekCount}`}>
-                    {weekDays.map((d, i) => (
-                      <span key={d.iso} className="flex flex-col items-center gap-1">
-                        <span className="os-rise w-[22px] h-[22px] rounded-md flex items-center justify-center" style={{ '--d': `${400 + i * 60}ms`, background: d.done ? LED_GREEN : 'rgba(255,255,255,0.08)', boxShadow: d.done ? `0 0 10px ${LED_GREEN}AA` : 'none', border: d.isToday ? `1.5px solid ${d.done ? LED_GREEN : 'rgba(255,255,255,0.6)'}` : '1.5px solid transparent', opacity: d.future ? 0.45 : 1 }}>
-                          {d.done && <Check size={11} color="#03130A" weight="bold" />}
-                        </span>
-                        <span style={{ fontFamily: BRICOLAGE, color: d.isToday ? '#FFFFFF' : 'rgba(255,255,255,0.5)' }} className="text-[9.5px] font-bold">{d.label}</span>
-                      </span>
-                    ))}
-                  </div>
-                  <div className="text-right">
-                    <p style={{ fontFamily: BEBAS, color: LED_GREEN, textShadow: `0 0 12px ${LED_GREEN}88` }} className="text-[30px] leading-none os-tabular"><CountUp value={coveredRegions.length} />/8</p>
-                    <p className="os-label mt-1" style={{ color: 'rgba(255,255,255,0.55)', fontSize: 9 }}>{isEN ? 'Areas trained' : 'Zone allenate'}</p>
-                  </div>
+              <>
+                {renderShieldHome(false)}
+                <div data-rv="" className="grid grid-cols-2 gap-2 mb-4">
+                  <button type="button" onClick={() => { setRegionsTab('prevention'); setTimeout(() => scrollToId('prev-warmup'), 140); }} className="os-focus os-btn os-btn-primary relative py-3 px-2 text-[13px] font-bold">
+                    <ShieldCheck size={16} weight="fill" />{isEN ? "Today's prevention" : 'Prevenzione di oggi'}
+                  </button>
+                  <button type="button" onClick={() => { setRegionsTab('injury'); setTimeout(() => scrollToId('sez-trova'), 140); }} className="os-focus os-btn os-btn-dark relative py-3 px-2 text-[13px] font-bold">
+                    <Bandage size={16} />{isEN ? 'Got hurt?' : 'Ti sei fatto male?'}
+                  </button>
                 </div>
-                <p style={{ color: LED_GREEN }} className="relative text-[12px] font-semibold mt-3 os-tabular">
-                  {warmupWeekCount >= 2 ? (isEN ? `Warm-up: weekly goal reached (${warmupWeekCount})` : `Riscaldamento: obiettivo settimana raggiunto (${warmupWeekCount})`) : (isEN ? `Warm-up: ${warmupWeekCount}/2 this week` : `Riscaldamento: ${warmupWeekCount}/2 questa settimana`)}
-                </p>
-                <button
-                  onClick={() => { setRegionsTab('prevention'); setTimeout(() => scrollToId('prev-warmup'), 140); }}
-                  className="os-focus os-btn os-btn-primary relative w-full py-4 mt-5 text-[14px] uppercase tracking-wide"
-                >
-                  <ShieldCheck size={19} weight="fill" />{isEN ? "Today's prevention" : 'Prevenzione di oggi'}
-                  <span className="os-sheen" aria-hidden="true" />
-                </button>
-                <button
-                  onClick={() => { setRegionsTab('injury'); setTimeout(() => scrollToId('sez-trova'), 140); }}
-                  className="os-focus os-btn os-btn-dark relative w-full py-3.5 mt-2.5 text-[13.5px]"
-                >
-                  <Bandage size={17} /><span className="min-[360px]:hidden">{isEN ? 'Got hurt?' : 'Ti sei fatto male?'}</span><span className="hidden min-[360px]:inline">{isEN ? 'Got hurt? Find your injury' : 'Ti sei fatto male? Trova il tuo infortunio'}</span>
-                </button>
-              </div>
+              </>
             )}
 
             {/* Mai dentro l'app iPhone: lì Offside è già installata. */}
@@ -9567,20 +9663,6 @@ export default function Offside() {
                     <span style={{ color: LED_GREEN }} className="text-sm font-semibold">{isEN ? `Back to ${injuriesData[selectedInjury].label}` : `Torna a ${injuriesData[selectedInjury].label}`}</span>
                   </button>
                 )}
-                <button data-rv="" type="button" onClick={() => openShield('regions')} className="os-focus os-press [--press:0.985] relative w-full overflow-hidden rounded-[26px] mb-7 text-left flex items-stretch" style={{ background: 'radial-gradient(110% 120% at 100% 10%, rgba(125,255,168,0.20), rgba(0,0,0,0) 58%), linear-gradient(160deg, #0A1A12, #050B08)', border: '1px solid rgba(125,255,168,0.2)', boxShadow: '0 18px 40px -24px rgba(125,255,168,0.45)' }}>
-                  <span aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ backgroundImage: 'linear-gradient(rgba(125,255,168,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(125,255,168,0.05) 1px, transparent 1px)', backgroundSize: '22px 22px', WebkitMaskImage: 'linear-gradient(90deg, transparent, #000 65%)', maskImage: 'linear-gradient(90deg, transparent, #000 65%)' }} />
-                  <span className="relative flex-1 min-w-0 p-4 pr-1">
-                    <span className="flex items-center gap-2 mb-2">
-                      <span style={{ color: LED_GREEN, fontFamily: BRICOLAGE, letterSpacing: '0.16em' }} className="text-[10.5px] font-bold uppercase">{isEN ? '3D Shield' : 'Scudo 3D'}</span>
-                      {!premiumUnlocked && <span style={{ background: GOLD_GRADIENT, color: '#0B121A', fontFamily: BRICOLAGE }} className="rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em]">Premium</span>}
-                    </span>
-                    <span className="block text-[19px] font-bold leading-tight" style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }}>{isEN ? 'Your areas to protect' : 'Le tue zone da proteggere'}</span>
-                    <span className="block text-[12.5px] leading-snug mt-1.5" style={{ color: 'rgba(255,255,255,0.68)' }}>{premiumUnlocked && shield ? shieldTopLine() : (isEN ? 'Your body in 3D, built from your past injuries and your data.' : 'Il tuo corpo in 3D, costruito con i tuoi infortuni passati e i tuoi dati.')}</span>
-                    <span className="inline-flex items-center gap-1.5 text-[13px] font-bold mt-3" style={{ color: LED_GREEN }}>{isEN ? 'Open the Shield' : 'Apri lo Scudo'}<ArrowRight size={14} /></span>
-                  </span>
-                  <img src="/shield-preview.webp" alt="" width="112" height="172" loading="lazy" decoding="async" className="relative flex-shrink-0 self-end w-[112px] h-auto" />
-                </button>
-
                 <SectionTitle title={isEN ? 'Train so you don\'t get hurt' : 'Allenati per non farti male'} hint={isEN ? 'The best time to work on an injury is before it happens: nothing needs to hurt.' : 'Il momento migliore per lavorare su un infortunio è prima che succeda: non serve avere nulla che fa male.'} />
 
                 <div id="prev-warmup" data-rv="" className="os-pitch-teal os-floodsweep p-5 mb-7 scroll-mt-4">
@@ -9798,8 +9880,8 @@ export default function Offside() {
                     <button type="button" onClick={() => openShield('premium')} data-rv="pop" className="os-focus os-press [--press:0.985] relative w-full overflow-hidden rounded-2xl mb-2 text-left flex items-stretch" style={{ background: 'radial-gradient(120% 120% at 100% 0%, rgba(125,255,168,0.16), rgba(0,0,0,0) 60%), rgba(0,0,0,0.34)', border: '1px solid rgba(245,196,81,0.3)' }}>
                       <span className="flex-1 min-w-0 p-3.5 pr-1">
                         <span style={{ background: colors.premiumGold, color: '#0B121A', fontFamily: BRICOLAGE }} className="inline-block rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.14em] mb-2">{isEN ? 'New' : 'Novità'}</span>
-                        <span style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }} className="block text-[15px] font-bold leading-snug">{isEN ? '3D Shield' : 'Scudo 3D'}</span>
-                        <span style={{ color: '#B8C4CE' }} className="block text-[11.5px] leading-snug mt-1">{isEN ? 'Your body in 3D with the areas to protect, based on your past injuries, and what to watch out for after each one' : 'Il tuo corpo in 3D con le zone da proteggere, in base ai tuoi infortuni passati, e a cosa stare attento dopo ognuno'}</span>
+                        <span style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }} className="block text-[15px] font-bold leading-snug">{isEN ? 'Full 3D Shield' : 'Scudo 3D completo'}</span>
+                        <span style={{ color: '#B8C4CE' }} className="block text-[11.5px] leading-snug mt-1">{isEN ? 'The Shield session built on your areas, every reason with the studies, left vs right and the programmes after each injury' : 'La Sessione Scudo costruita sulle tue zone, tutti i motivi con gli studi, sinistra contro destra e i programmi dopo ogni infortunio'}</span>
                         <span style={{ color: colors.premiumGold }} className="inline-flex items-center gap-1 text-[12px] font-bold mt-2">{isEN ? 'Take a look' : 'Dai un\'occhiata'}<ArrowRight size={13} /></span>
                       </span>
                       <img src="/shield-preview.webp" alt="" width="100" height="153" loading="lazy" decoding="async" className="flex-shrink-0 self-end w-[100px] h-auto" />
@@ -9822,7 +9904,7 @@ export default function Offside() {
                         </div>
                       ))}
                     </div>
-                    <p style={{ color: '#B8C4CE' }} className="text-[11.5px] leading-relaxed mt-3 px-1">{isEN ? 'Always free: phases 1 and 2 of every injury, the guided session, your log, warning signs, first aid, prevention, the criteria to enter every phase and the pain light.' : 'Restano sempre gratis: le fasi 1 e 2 di ogni infortunio, la sessione guidata, il diario, i segnali d\'allarme, il primo soccorso, la prevenzione, i criteri per entrare in ogni fase e il semaforo del dolore.'}</p>
+                    <p style={{ color: '#B8C4CE' }} className="text-[11.5px] leading-relaxed mt-3 px-1">{isEN ? 'Always free: phases 1 and 2 of every injury, the guided session, your log, warning signs, first aid, prevention, the basic 3D Shield with your injury history, the criteria to enter every phase and the pain light.' : 'Restano sempre gratis: le fasi 1 e 2 di ogni infortunio, la sessione guidata, il diario, i segnali d\'allarme, il primo soccorso, la prevenzione, lo Scudo 3D base con il tuo storico infortuni, i criteri per entrare in ogni fase e il semaforo del dolore.'}</p>
                   </div>
                 </div>
                 {IS_NATIVE ? (
