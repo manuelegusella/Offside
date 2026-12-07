@@ -21,6 +21,16 @@ export const SOURCES = {
   copenhagen: { k: 'rct', a: 'Harøy J et al.', t: 'The Adductor Strengthening Programme prevents groin problems among male football players: a cluster-randomised controlled trial', j: 'Br J Sports Med 2019;53:150', p: '29891614', d: '10.1136/bjsports-2017-098937' },
   screening: { k: 'review', a: 'Bahr R', t: 'Why screening tests to predict injury do not work—and probably never will…: a critical review', j: 'Br J Sports Med 2016;50:776', p: '27095747', d: '10.1136/bjsports-2016-096256' },
 
+  // ---- Scudo 3D: infortuni passati e cosa pesa dopo (controllati su PubMed il 7 dicembre 2026) ----
+  hagglund2006: { k: 'cohort', a: 'Hägglund M et al.', t: 'Previous injury as a risk factor for injury in elite football: a prospective study over two consecutive seasons', j: 'Br J Sports Med 2006;40:767', p: '16855067', d: '10.1136/bjsm.2006.026609' },
+  ekstrand2011: { k: 'cohort', a: 'Ekstrand J et al.', t: 'Epidemiology of muscle injuries in professional football (soccer)', j: 'Am J Sports Med 2011;39:1226', p: '21335353', d: '10.1177/0363546510395879' },
+  ekstrand2016: { k: 'cohort', a: 'Ekstrand J, Lee JC, Healy JC', t: 'MRI findings and return to play in football: a prospective analysis of 255 hamstring injuries in the UEFA Elite Club Injury Study', j: 'Br J Sports Med 2016;50:738', p: '27084882', d: '10.1136/bjsports-2016-095974' },
+  green2020: { k: 'sr', a: 'Green B et al.', t: 'Recalibrating the risk of hamstring strain injury (HSI): A 2020 systematic review and meta-analysis of risk factors for index and recurrent hamstring strain injury in sport', j: 'Br J Sports Med 2020;54:1081', p: '32299793', d: '10.1136/bjsports-2019-100983' },
+  green2017: { k: 'sr', a: 'Green B, Pizzari T', t: 'Calf muscle strain injuries in sport: a systematic review of risk factors for injury', j: 'Br J Sports Med 2017;51:1189', p: '28259848', d: '10.1136/bjsports-2016-097177' },
+  wiggins2016: { k: 'sr', a: 'Wiggins AJ et al.', t: 'Risk of Secondary Injury in Younger Athletes After Anterior Cruciate Ligament Reconstruction: A Systematic Review and Meta-analysis', j: 'Am J Sports Med 2016;44:1861', p: '26772611', d: '10.1177/0363546515621554' },
+  gribble2016: { k: 'consensus', a: 'Gribble PA et al.', t: 'Evidence review for the 2016 International Ankle Consortium consensus statement on the prevalence, impact and long-term consequences of lateral ankle sprains', j: 'Br J Sports Med 2016;50:1496', p: '27259753', d: '10.1136/bjsports-2016-096189' },
+  bengtsson2013: { k: 'cohort', a: 'Bengtsson H et al.', t: 'Muscle injury rates in professional football increase with fixture congestion: an 11-year follow-up of the UEFA Champions League injury study', j: 'Br J Sports Med 2013;47:743', p: '23851296', d: '10.1136/bjsports-2013-092383' },
+
   // ---- caviglia e piede ----
   ankleCpg: { k: 'guideline', a: 'Martin RL et al.', t: 'Ankle Stability and Movement Coordination Impairments: Lateral Ankle Ligament Sprains Revision 2021', j: 'J Orthop Sports Phys Ther 2021;51:CPG1', p: '33789434', d: '10.2519/jospt.2021.0302' },
   ankleBjsm: { k: 'guideline', a: 'Vuurberg G et al.', t: 'Diagnosis, treatment and prevention of ankle sprains: update of an evidence-based clinical guideline', j: 'Br J Sports Med 2018;52:956', p: '29514819', d: '10.1136/bjsports-2017-098106' },
@@ -92,6 +102,14 @@ export const GENERAL_SOURCE_GROUPS = [
     ids: ['fifa', 'fifaMeta', 'aclPrev', 'nordic', 'copenhagen'],
   },
   {
+    id: 'scudo',
+    it: 'Scudo: infortuni passati e zone da proteggere',
+    en: 'Shield: past injuries and areas to protect',
+    noteIt: 'Da dove vengono i numeri dello Scudo: rischio dopo un infortunio, ricadute, dove si fanno male i calciatori, fatica e prevenzione. Lo Scudo ordina le priorità, non prevede gli infortuni.',
+    noteEn: 'Where the Shield numbers come from: risk after an injury, recurrences, where footballers get hurt, fatigue and prevention. The Shield ranks priorities, it does not predict injuries.',
+    ids: ['hagglund2006', 'ekstrand2011', 'ekstrand2016', 'green2020', 'green2017', 'wiggins2016', 'gribble2016', 'bengtsson2013', 'nordic', 'copenhagen', 'aclPrev', 'fifaMeta', 'screening'],
+  },
+  {
     id: 'screening',
     it: 'Screening del movimento con la fotocamera',
     en: 'Camera movement screening',
@@ -147,4 +165,4 @@ export const SOURCE_KIND_LABELS = {
   en: { guideline: 'Guideline', consensus: 'Expert consensus', sr: 'Systematic review', review: 'Review', rct: 'Randomized trial', cohort: 'Cohort study' },
 };
 
-export const SOURCES_CHECKED_ON = { it: '5 e 10 novembre 2026', en: 'November 5 and 10, 2026' };
+export const SOURCES_CHECKED_ON = { it: '5 e 10 novembre e 7 dicembre 2026', en: 'November 5 and 10 and December 7, 2026' };

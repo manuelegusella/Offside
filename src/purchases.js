@@ -115,3 +115,23 @@ export async function restorePremiumPurchases() {
   const { customerInfo } = await P.restorePurchases();
   return isActive(customerInfo);
 }
+
+// "Dicci chi sei" (facoltativo, dopo l'abbonamento nell'app): le risposte diventano attributi del cliente
+// su RevenueCat (Customers → scheda del cliente → Attributes):
+//   nome → $displayName · email → $email (solo con la casella del consenso spuntata) · come ci ha conosciuto → $mediaSource
+//   e gli attributi personalizzati team, role, source, email_consent.
+// Un valore vuoto cancella l'attributo: così "Cancella i dati inviati" li toglie da RevenueCat.
+export async function setCustomerProfile({ name = '', team = '', role = '', source = '', email = '', emailConsent = false } = {}) {
+  if (!IS_NATIVE) return false;
+  await initPurchases();
+  const { P } = await getPlugin();
+  const clean = (v, max) => String(v || '').trim().slice(0, max);
+  const mail = emailConsent ? clean(email, 120) : '';
+  await P.setDisplayName({ displayName: clean(name, 60) || null });
+  await P.setAttributes({ team: clean(team, 80), role: clean(role, 30), source: clean(source, 30), email_consent: mail ? 'si' : '' });
+  await P.setMediaSource({ mediaSource: clean(source, 30) || null });
+  await P.setEmail({ email: mail || null });
+  // Gli attributi partono da soli al prossimo avvio; così arrivano subito.
+  try { await P.syncAttributesAndOfferingsIfNeeded(); } catch (err) { /* ci riprova RevenueCat */ }
+  return true;
+}

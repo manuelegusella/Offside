@@ -2,7 +2,8 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useR
 import { flushSync } from 'react-dom';
 import { IS_NATIVE, apiUrl } from './platform.js';
 import { SOURCES, GENERAL_SOURCE_GROUPS, INJURY_SOURCES, SOURCE_KIND_LABELS, SOURCES_CHECKED_ON } from './sources.js';
-import { loadPremiumOffer, hasPremiumEntitlement, buyPremium, restorePremiumPurchases } from './purchases.js';
+import { loadPremiumOffer, hasPremiumEntitlement, buyPremium, restorePremiumPurchases, setCustomerProfile } from './purchases.js';
+import { computeShield, HISTORY_EXTRA, HISTORY_SKIP, WATCH, WHEN_OPTIONS, SIDE_OPTIONS, SIDED as SHIELD_SIDED, KIT_FLAGS, KIT_COLORS, DEFAULT_KIT, whenFromDate } from './shield.js';
 import { FREE_PHASES, deriveLegacyInjuries, painZone, painLight, LIGHT_COPY, FLAG_COPY, todayMode, planCounts, MODE_COPY, classifyExercise, LEVELS_COPY, levelsFor } from './premiumPlan.js';
 import { remindersSupported, reminderPermission, scheduleDailyReminder, cancelDailyReminder, REMINDER_COPY } from './notifications.js';
 import { haptic, warmUpHaptics } from './haptics.js';
@@ -35,53 +36,6 @@ const BF_START = new Date(2026, 10, 23); // 23 novembre 2026, 00:00 ora del tele
 const BF_END = new Date(2026, 11, 7); // fino al 6 dicembre compreso
 const isBlackFriday = () => { const n = new Date(); return n >= BF_START && n < BF_END; };
 const BF_WEB_PRICE = { it: '3,99 €', en: '€3.99' }; // mostrato sul sito agli utenti iPhone (l'offerta è nell'app)
-
-// Partner Sidea (dal 6/12/2026): riquadro «Attrezzatura consigliata» solo negli infortuni in cui l'attrezzo
-// ha uno studio dietro (gli stessi dati del video TikTok del 2/12). Codice OFFSIDE10: -10% su sideaita.it per i
-// privati, non sugli articoli già in promozione. Offside riceve una commissione sugli acquisti con il codice:
-// per questo l'etichetta «Partner» è sempre visibile. Anteprima prima del 6/12: localStorage offside_partner_preview = '1'.
-// Nell'app iPhone è sempre attivo: Apple deve vederlo in revisione (linea guida 2.3.1, niente funzioni nascoste);
-// la versione si rilascia a mano il 6/12 da App Store Connect. Sul sito parte da solo il 6/12.
-const PARTNER_START = new Date(2026, 11, 6); // 6 dicembre 2026, 00:00 ora del telefono
-const isPartnerLive = () => {
-  if (IS_NATIVE) return true;
-  try { if (localStorage.getItem('offside_partner_preview') === '1') return true; } catch (err) {}
-  return new Date() >= PARTNER_START;
-};
-const SIDEA_CODE = 'OFFSIDE10';
-const SIDEA_UTM = 'utm_source=offside&utm_medium=app&utm_campaign=offside10';
-const sideaUrl = (u) => `${u}${u.includes('?') ? '&' : '?'}${SIDEA_UTM}`;
-const SIDEA_GEAR = {
-  tavoletta: {
-    img: '/partner/sidea-tavoletta.webp', url: 'https://www.sideaita.it/en/fitness-equipment-categories/unstable-bases-proprioceptive-balance-boards/',
-    it: { name: 'Tavoletta propriocettiva', why: 'Riallena equilibrio e riflessi della caviglia: con 8 settimane di esercizi, 3 volte a settimana, le ricadute in un anno scendono dal 33% al 22%.', src: 'Hupperets et al., BMJ 2009' },
-    en: { name: 'Balance board', why: 'Retrains ankle balance and reflexes: with 8 weeks of exercises, 3 times a week, re-sprains within a year drop from 33% to 22%.', src: 'Hupperets et al., BMJ 2009' },
-  },
-  elastico: {
-    img: '/partner/sidea-elastico.webp', url: 'https://www.sideaita.it/en/fitness-equipment-categories/elastic-fitness-bands/',
-    it: { name: 'Elastico', why: 'Rinforza gli adduttori mentre si allungano, quando di solito si strappano: +30% di forza in 8 settimane, contro +17% senza.', src: 'Jensen et al., Br J Sports Med 2014' },
-    en: { name: 'Resistance band', why: 'Strengthens the adductors while they lengthen, when they usually tear: +30% strength in 8 weeks, vs +17% without.', src: 'Jensen et al., Br J Sports Med 2014' },
-  },
-  step: {
-    img: '/partner/sidea-step.webp', url: 'https://www.sideaita.it/en/fitness-equipment-categories/step-plyobox-fitness-aerobics/',
-    it: { name: 'Step', why: 'Per i talloni giù dal bordo, lenti, ogni giorno per 12 settimane: l\'82% torna all\'attività di prima. Vale per il dolore a metà tendine.', src: 'Mafi et al. 2001 · Fahlström et al. 2003' },
-    en: { name: 'Step', why: 'For slow heel drops off the edge, every day for 12 weeks: 82% return to their previous activity. Applies to mid-tendon pain.', src: 'Mafi et al. 2001 · Fahlström et al. 2003' },
-  },
-  rullo: {
-    img: '/partner/sidea-rullo.webp', url: 'https://www.sideaita.it/en/fitness-equipment-categories/foam-massage-roller-eva-polyethylene/',
-    it: { name: 'Rullo', why: 'Effetto piccolo, te lo diciamo onestamente: +4% di elasticità subito dopo. Meglio prima di giocare, quando il dolore lo permette.', src: 'Wiewelhove et al., Front Physiol 2019' },
-    en: { name: 'Foam roller', why: 'Small effect, honestly: +4% flexibility right after. Best before playing, when pain allows.', src: 'Wiewelhove et al., Front Physiol 2019' },
-  },
-};
-const SIDEA_BY_INJURY = { ankle: ['tavoletta'], groin: ['elastico'], achilles: ['step'], calf: ['rullo'], hamstring: ['rullo'], quad: ['rullo'], itband: ['rullo'] };
-
-// Foto (Pexels, licenza libera, uso commerciale senza attribuzione), virate sul verde Offside: in public/photos.
-// Solo dove aiutano a orientarsi e a dare ritmo: copertina, zone, fasi, prevenzione, traguardo. Mai negli esercizi.
-const ZONE_PHOTO = {
-  ankle_foot: '/photos/zona-caviglia.webp', knee: '/photos/zona-ginocchio.webp', thigh: '/photos/zona-coscia.webp',
-  hip_groin: '/photos/zona-anca.webp', lower_back: '/photos/zona-lombare.webp', shoulder_arm: '/photos/zona-spalla.webp', hand_wrist: '/photos/zona-polso.webp',
-};
-const phasePhoto = (i, n) => (i === 0 ? '/photos/fase-protezione.webp' : i >= n - 1 ? '/photos/fase-ritorno.webp' : '/photos/fase-recupero.webp');
 const APP_STORE_URL = 'https://apps.apple.com/it/app/offside/id6826790586';
 const IS_IOS_WEB = !IS_NATIVE && typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 // Mesi dell'offerta introduttiva (es. 3 x 1 mese = 3). 0 se Apple usa un'altra unità.
@@ -119,7 +73,8 @@ import {
   User, Hand, DotsSixVertical as Grip, MapPin, Phone, Envelope as Mail, Stethoscope, ArrowSquareOut as ExternalLink, MagnifyingGlass as Search,
   Users, SignOut as LogOut, UserPlus, Buildings as Building2, Eye, EyeSlash as EyeOff, Trash, BookOpen,
   Play, Heartbeat, ChartLineUp, Siren, FirstAid, Bell, Stairs, TrafficSignal, ArrowDown, Tag,
-  UserMinus, Gift, CreditCard, LinkSimple, ArrowsClockwise, ChartBar, Key as KeyIcon, Copy
+  UserMinus, Gift, CreditCard, LinkSimple, ArrowsClockwise, ChartBar, Key as KeyIcon,
+  Plus, TShirt, ClockCounterClockwise as HistoryIcon, Cube, HandTap, IdentificationCard,
 } from '@phosphor-icons/react';
 
 // Palette "Notte allo stadio": tutta l'app vive su un campo di notte sotto i riflettori.
@@ -138,7 +93,7 @@ const colors = {
   premiumGold: '#F5C451', premiumGoldTint: 'rgba(245,196,81,0.16)',
   heroBg: '#0C2B21',
   // superfici e luci della notte
-  night: '#040A07', panel2: '#11231A', line2: 'rgba(255,255,255,0.15)', faint: '#94AB9F',
+  night: '#040A07', panel2: '#11231A', line2: 'rgba(255,255,255,0.15)', faint: '#7F978A',
 };
 
 const STORAGE_KEY = 'injury-recovery-progress-v3';
@@ -3234,7 +3189,7 @@ const swellingOptionsEN = [{ key: 'si', label: 'Yes' }, { key: 'no', label: 'No'
 // ---------------------------------------------------------------------------------------
 function BottomNav({ screen, isEN, onNavigate }) {
   const items = [
-    { key: 'regions', label: isEN ? 'Home' : 'Home', icon: Compass, screens: ['regions', 'triage', 'triageResults', 'injuries', 'firstaid'] },
+    { key: 'regions', label: isEN ? 'Home' : 'Home', icon: Compass, screens: ['regions', 'triage', 'triageResults', 'injuries', 'firstaid', 'shield'] },
     { key: 'tracker', label: isEN ? 'Recovery' : 'Percorso', icon: Activity, screens: ['tracker'] },
     { key: 'premium', label: 'Premium', icon: Trophy, screens: ['premium'] },
   ];
@@ -3359,7 +3314,7 @@ function MatchClock({ minute, overtime, segments, daysLeft, isEN }) {
             <span style={{ fontFamily: BEBAS, color: '#FFFFFF', textShadow: '0 0 34px rgba(125,255,168,0.28)' }} className="text-[100px] leading-[0.8] os-tabular"><CountUp value={minute} duration={1050} />{overtime ? '+' : ''}</span>
             <span style={{ fontFamily: BEBAS, color: glow, textShadow: `0 0 14px ${glow}` }} className="text-4xl leading-none">'</span>
           </div>
-          <p style={{ ...label, color: 'rgba(255,255,255,0.80)' }} className="text-[10.5px] font-bold uppercase mt-2">{isEN ? 'Minute of your recovery' : 'Minuto del tuo recupero'}</p>
+          <p style={{ ...label, color: 'rgba(255,255,255,0.64)' }} className="text-[10px] font-bold uppercase mt-2">{isEN ? 'Minute of your recovery' : 'Minuto del tuo recupero'}</p>
         </div>
         <SubBoard daysLeft={daysLeft} isEN={isEN} />
       </div>
@@ -3377,7 +3332,7 @@ function MatchClock({ minute, overtime, segments, daysLeft, isEN }) {
             <div className={`absolute w-3.5 h-3.5 rounded-full ${overtime ? '' : 'os-ping'}`} style={{ left: 0, top: '50%', marginLeft: -7, marginTop: -7, backgroundColor: '#FFFFFF', boxShadow: `0 0 0 3px ${fillColor}66, 0 0 16px ${glow}` }} />
           </div>
         </div>
-        <div style={{ ...label, color: 'rgba(255,255,255,0.74)' }} className="grid grid-cols-5 mt-2 text-[10.5px] font-semibold uppercase">
+        <div style={{ ...label, color: 'rgba(255,255,255,0.52)' }} className="grid grid-cols-5 mt-2 text-[10px] font-semibold uppercase">
           <span className="text-left">0'</span>
           <span className="text-center">{isEN ? '1st half' : '1° tempo'}</span>
           <span className="text-center">45'</span>
@@ -3827,65 +3782,6 @@ function SectionTitle({ id, title, hint, className = '', aside }) {
       </div>
       {aside && <div className="flex-shrink-0">{aside}</div>}
     </div>
-  );
-}
-
-// Riquadro partner «Attrezzatura consigliata» (Sidea): etichetta Partner sempre visibile, cosa fa l'attrezzo con la
-// fonte, codice da copiare e link al negozio (si apre nel browser). Compare solo dal 6/12 (isPartnerLive).
-function PartnerGearCard({ keys, isEN, injuryKey }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => { trackEvent('partner_gear_shown', { partner: 'sidea', injury: injuryKey }); }, [injuryKey]);
-  const items = keys.map((k) => SIDEA_GEAR[k]).filter(Boolean);
-  if (!items.length) return null;
-  const copy = async () => {
-    try {
-      if (navigator.clipboard) await navigator.clipboard.writeText(SIDEA_CODE);
-      setCopied(true); setTimeout(() => setCopied(false), 2000);
-      haptic();
-      trackEvent('partner_code_copied', { partner: 'sidea', injury: injuryKey });
-    } catch (err) {}
-  };
-  const partnerTag = (
-    <span style={{ color: colors.premiumGold, border: '1px solid rgba(245,196,81,0.45)', fontFamily: BRICOLAGE, letterSpacing: '0.14em' }} className="inline-block rounded-full px-2.5 py-1 text-[10px] font-bold uppercase">Partner</span>
-  );
-  return (
-    <section className="mt-2 mb-6" aria-labelledby="sez-attrezzatura-title">
-      <SectionTitle id="sez-attrezzatura" title={<span id="sez-attrezzatura-title">{isEN ? 'Recommended gear' : 'Attrezzatura consigliata'}</span>}
-        hint={isEN ? 'Only tools with a study behind them, for this injury.' : 'Solo attrezzi con uno studio dietro, per questo infortunio.'} aside={partnerTag} />
-      <div className="os-panel p-4 sm:p-5" data-rv="">
-        {items.map((g) => {
-          const t = isEN ? g.en : g.it;
-          return (
-            <div key={g.img} className="flex items-start gap-3.5">
-              <img src={g.img} alt="" width="76" height="76" loading="lazy" decoding="async" className="rounded-2xl flex-shrink-0" style={{ background: '#FFFFFF', width: 76, height: 76, objectFit: 'contain' }} />
-              <div className="min-w-0 flex-1">
-                <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[16px] font-semibold leading-tight">{t.name}<span style={{ color: colors.faint }} className="font-normal"> · Sidea</span></p>
-                <p style={{ color: colors.mutedInk }} className="text-[13px] leading-snug mt-1.5">{t.why}</p>
-                <p style={{ color: colors.faint }} className="text-[11px] leading-snug mt-1.5 flex items-center gap-1"><BookOpen size={12} />{t.src}</p>
-              </div>
-            </div>
-          );
-        })}
-        <div className="flex items-center justify-between gap-3 mt-4 pt-4" style={{ borderTop: `1px solid ${colors.hairline}` }}>
-          <div className="min-w-0">
-            <span style={{ color: colors.faint, letterSpacing: '0.12em' }} className="block text-[10px] font-bold uppercase">{isEN ? 'Offside code' : 'Codice Offside'}</span>
-            <span style={{ fontFamily: BEBAS, color: LED_GREEN, letterSpacing: '0.04em' }} className="block text-[30px] leading-none mt-1">-10%</span>
-          </div>
-          <button type="button" onClick={copy} aria-live="polite" className="os-focus os-chip os-press py-2.5 px-4 text-[14px] font-semibold" style={{ color: LED_GREEN, letterSpacing: '0.06em' }}>
-            {copied ? <Check size={15} /> : <Copy size={15} />}{copied ? (isEN ? 'Copied' : 'Copiato') : SIDEA_CODE}
-          </button>
-        </div>
-        <a href={sideaUrl(items[0].url)} target="_blank" rel="noopener noreferrer sponsored" onClick={() => trackEvent('partner_gear_clicked', { partner: 'sidea', injury: injuryKey })}
-          className="os-focus os-btn os-btn-ghost w-full py-3.5 text-[13px] mt-3">
-          <ExternalLink size={15} />{isEN ? 'See it on Sidea' : 'Vedi su Sidea'}
-        </a>
-        <p style={{ color: colors.faint }} className="text-[10.5px] leading-snug mt-3">
-          {isEN
-            ? 'Partner: Offside earns a commission on purchases made with the code. -10% for private customers on sideaita.it, not on items already on sale.'
-            : 'Partner: Offside riceve una commissione sugli acquisti fatti con il codice. -10% per i privati su sideaita.it, non sugli articoli già in promozione.'}
-        </p>
-      </div>
-    </section>
   );
 }
 
@@ -4443,6 +4339,47 @@ function ReminderRow({ reminder, busy, note, onToggle, onTime, isEN }) {
 const loadCharts = () => import('./charts.jsx');
 const LazyTrendChart = React.lazy(() => loadCharts().then((m) => ({ default: m.TrendChart })));
 const LazyPainChart = React.lazy(() => loadCharts().then((m) => ({ default: m.PainChart })));
+
+// ---------------------------------------------------------------------------------------
+// Scudo 3D (Premium): il manichino si carica solo quando si apre la schermata (three.js e il
+// modello pesano: non devono rallentare il resto dell'app). Se il 3D non parte (telefono senza
+// WebGL o modulo non caricato) la schermata resta usabile con l'elenco delle zone.
+// ---------------------------------------------------------------------------------------
+const Shield3D = React.lazy(() => import('./Shield3D.jsx'));
+class LocalBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { if (this.props.onFail) this.props.onFail(); }
+  render() { return this.state.failed ? (this.props.fallback || null) : this.props.children; }
+}
+function ShieldLoading({ height, isEN }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3" style={{ height }} role="status">
+      <span className="w-14 h-14 rounded-full animate-pulse" style={{ border: `2px solid ${LED_GREEN}66`, boxShadow: `0 0 24px ${LED_GREEN}33, inset 0 0 18px ${LED_GREEN}22` }} />
+      <span style={{ color: colors.mutedInk }} className="text-[12.5px]">{isEN ? 'Loading your body in 3D…' : 'Carico il tuo corpo in 3D…'}</span>
+    </div>
+  );
+}
+// "Hägglund M et al." + "Br J Sports Med 2006;40:767" → "Hägglund 2006" (etichetta corta della fonte).
+function srcShort(id) {
+  const s = SOURCES[id];
+  if (!s) return '';
+  const name = [];
+  for (const t of s.a.replace(/,/g, '').split(' ')) { if (/^[A-Z]{1,3}$/.test(t) || t === 'et') break; name.push(t); }
+  const y = (s.j.match(/(19|20)\d{2}/) || [''])[0];
+  return `${name.join(' ')} ${y}`.trim();
+}
+// "Dicci chi sei" dopo l'abbonamento nell'app: le chiavi vanno su RevenueCat, le etichette restano nell'app.
+const ABOUT_ROLES = [
+  { key: 'giocatore', it: 'Giocatore', en: 'Player' }, { key: 'allenatore', it: 'Allenatore', en: 'Coach' },
+  { key: 'preparatore', it: 'Preparatore', en: 'Fitness coach' }, { key: 'fisioterapista', it: 'Fisioterapista', en: 'Physio' },
+  { key: 'genitore', it: 'Genitore', en: 'Parent' }, { key: 'altro', it: 'Altro', en: 'Other' },
+];
+const ABOUT_SOURCES = [
+  { key: 'tiktok', it: 'TikTok', en: 'TikTok' }, { key: 'instagram', it: 'Instagram', en: 'Instagram' },
+  { key: 'amici', it: 'Amici o compagni', en: 'Friends or teammates' }, { key: 'squadra', it: 'Squadra o allenatore', en: 'Team or coach' },
+  { key: 'appstore', it: 'App Store', en: 'App Store' }, { key: 'google', it: 'Google', en: 'Google' }, { key: 'altro', it: 'Altro', en: 'Other' },
+];
 function ChartPlaceholder({ height }) {
   return <div aria-hidden="true" className="os-skel w-full" style={{ height }} />;
 }
@@ -6656,7 +6593,6 @@ export default function Offside() {
   const [deletingKey, setDeletingKey] = useState(null);
   const [playerPosition, setPlayerPosition] = useState(null);
   const [activeVideo, setActiveVideo] = useState(null);
-  const [exListOpen, setExListOpen] = useState(false); // 1.3: lista esercizi chiusa, si usa la sessione guidata
   const [regionsTab, setRegionsTab] = useState('injury');
   const [premiumTab, setPremiumTab] = useState('individual'); // 'individual' | 'team'
   const [expandedPrevention, setExpandedPrevention] = useState(null);
@@ -6665,6 +6601,21 @@ export default function Offside() {
   const [warmupOpen, setWarmupOpen] = useState(false);
   const [expandedPreventionTip, setExpandedPreventionTip] = useState(null);
   const [expandedSymptoms, setExpandedSymptoms] = useState(null);
+  // Scudo 3D (Premium): storico degli infortuni passati, maglia del manichino, zona scelta e fogli aperti.
+  const [injuryHistory, setInjuryHistory] = useState([]); // [{ id, key, side: 'L'|'R'|'B'|'?', when: 'y0'|'y1'|'y3'|'old', times, surgery }]
+  const [shieldKit, setShieldKit] = useState(null); // { number, flag, colors: [a, b] } | null = maglia predefinita
+  const [shieldZone, setShieldZone] = useState(null);
+  const [shield3dFailed, setShield3dFailed] = useState(false);
+  const [historyAdd, setHistoryAdd] = useState(null); // foglio "aggiungi infortunio passato": null chiuso | { zone, key, side, when, times, surgery }
+  const [historyDel, setHistoryDel] = useState(null);
+  const [kitOpen, setKitOpen] = useState(false);
+  const shieldFromRef = useRef('regions');
+  const lastHistoryAddRef = useRef(null);
+  // "Dicci chi sei" (facoltativo) dopo l'abbonamento nell'app: le risposte vanno su RevenueCat come attributi del cliente.
+  const [customerProfile, setCustomerProfileState] = useState(null); // { name, team, role, source, email, emailConsent, sentAt } | { skippedAt }
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [aboutDraft, setAboutDraft] = useState(null);
+  const [aboutStatus, setAboutStatus] = useState('idle'); // idle | sending | sent | cleared | bademail | error
   // Redesign: capitolo del percorso (Oggi / Fase / Progressi), sessione guidata aperta,
   // domanda corrente del triage (una alla volta).
   const [trackerChapter, setTrackerChapter] = useState('oggi');
@@ -6795,6 +6746,9 @@ export default function Offside() {
           setPlayerPosition(loaded.playerPosition || null);
           setPreventionProgress(loaded.preventionProgress || {});
           setWarmupLog(Array.isArray(loaded.warmupLog) ? loaded.warmupLog : []);
+          setInjuryHistory(Array.isArray(loaded.injuryHistory) ? loaded.injuryHistory.filter((h) => h && WATCH[h.key]) : []);
+          setShieldKit(loaded.shieldKit && typeof loaded.shieldKit === 'object' ? loaded.shieldKit : null);
+          setCustomerProfileState(loaded.customerProfile && typeof loaded.customerProfile === 'object' ? loaded.customerProfile : null);
           setLanguage(loaded.language || 'it');
           setPremiumUnlocked(!!loaded.premiumUnlocked);
           // Chi aveva già un percorso in corso lo finisce gratis: l'elenco si calcola UNA volta, al primo
@@ -6986,7 +6940,7 @@ export default function Offside() {
   // Un foglio, la sessione guidata o il GOL aperti aggiungono una voce alla cronologia: così il
   // tasto Indietro di Android li chiude invece di uscire dall'app. Chiusi dai loro pulsanti, la
   // voce si toglie (e il popstate che ne segue si ignora).
-  const layerFlags = [!!celebration, !!session, !!showRedFlags, sourcesFor !== null, screen === 'regions' && !!expandedPrevention, screen === 'regions' && !!warmupOpen];
+  const layerFlags = [!!celebration, !!session, !!showRedFlags, sourcesFor !== null, screen === 'regions' && !!expandedPrevention, screen === 'regions' && !!warmupOpen, !!historyAdd, kitOpen, aboutOpen];
   const anyLayer = layerFlags.some(Boolean);
   // Con due livelli (sessione sopra il foglio) "indietro" chiude quello in cima: se ne resta uno
   // aperto la voce si rimette, per questo l'effetto riparte a ogni cambio di livello.
@@ -7031,7 +6985,7 @@ export default function Offside() {
     }
   }, []);
 
-  const snapshot = (overrides = {}) => ({ selectedInjury, activePhase, progress, injuryDates, injurySeverities, dailyLog, wellnessCheckins, movementScreenings, playerPosition, preventionProgress, warmupLog, language, premiumUnlocked, criteriaChecked, installDismissed, userProfile, onboardingProfileDone, injuryRecurrence, teamAuth, myTeamMembership, disclaimerAcceptedAt, legacyInjuries, reminder, ...overrides });
+  const snapshot = (overrides = {}) => ({ selectedInjury, activePhase, progress, injuryDates, injurySeverities, dailyLog, wellnessCheckins, movementScreenings, playerPosition, preventionProgress, warmupLog, language, premiumUnlocked, criteriaChecked, installDismissed, userProfile, onboardingProfileDone, injuryRecurrence, teamAuth, myTeamMembership, disclaimerAcceptedAt, legacyInjuries, reminder, injuryHistory, shieldKit, customerProfile, ...overrides });
 
   // Premium del percorso: le prime FREE_PHASES fasi sono gratis; dalla terza serve Premium, salvo per i percorsi
   // già avviati prima di questo aggiornamento. Panoramica e criteri per entrare in ogni fase restano sempre gratis.
@@ -7127,6 +7081,7 @@ export default function Offside() {
     else if (screen === 'firstaid') setScreen('regions');
     else if (screen === 'premium') setScreen(selectedInjury && injuriesData[selectedInjury] ? 'tracker' : 'regions');
     else if (screen === 'movementScreen') { setScreen('regions'); setRegionsTab('prevention'); }
+    else if (screen === 'shield') { const back = shieldFromRef.current && shieldFromRef.current !== 'shield' ? shieldFromRef.current : 'regions'; setScreen(back); if (back === 'regions') setRegionsTab('prevention'); }
     else if (screen === 'profile') setScreen('regions');
     else if (screen === 'physios') setScreen('regions');
     else if (screen === 'teamRegister') setScreen('premium');
@@ -7249,6 +7204,18 @@ export default function Offside() {
     }
   }, [iapChange]);
 
+  // "Dicci chi sei" anche per chi era già abbonato con Apple prima di questo aggiornamento: una volta sola,
+  // in Home, qualche secondo dopo l'apertura. Chiuso o saltato non ricompare (resta in Premium).
+  const aboutAskedRef = useRef(false);
+  useEffect(() => {
+    if (aboutAskedRef.current || !IS_NATIVE || loading || !premiumUnlocked || customerProfile || screen !== 'regions') return undefined;
+    let iap = false;
+    try { iap = localStorage.getItem('offside_iap') === '1'; } catch (err) {}
+    if (!iap) return undefined;
+    const tm = setTimeout(() => { aboutAskedRef.current = true; openAbout(); }, 2500);
+    return () => clearTimeout(tm);
+  }, [loading, premiumUnlocked, customerProfile, screen]);
+
   // Pop-up Black Friday: una volta al giorno al massimo, solo nell'app, solo se l'offerta di Apple
   // è attiva per questo utente e Premium non è già sbloccato. Dopo il 6 dicembre sparisce da solo.
   const [bfOpen, setBfOpen] = useState(false);
@@ -7280,6 +7247,7 @@ export default function Offside() {
       if (res.ok) {
         trackEvent('premium_purchased_native');
         setIapChange({ on: true, t: Date.now() });
+        maybeAskAbout();
         setIapStatus('idle');
       } else {
         setIapStatus(res.cancelled ? 'cancelled' : 'error');
@@ -8314,8 +8282,6 @@ export default function Offside() {
     return (
       <div style={bodyFont} className="os-cover w-full max-w-[560px] mx-auto flex flex-col md:shadow-[0_0_80px_rgba(0,0,0,0.6)]">
         <div className="os-cover-sky" aria-hidden="true" />
-        <img src="/photos/copertina.webp" alt="" aria-hidden="true" decoding="async" className="absolute inset-0 w-full h-full object-cover pointer-events-none" style={{ opacity: 0.5 }} />
-        <div aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(180deg, rgba(4,10,7,0.25) 0%, rgba(4,10,7,0.5) 42%, rgba(4,10,7,0.97) 76%)' }} />
         <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
           {towers.map((tw) => (
             <React.Fragment key={tw.side}>
@@ -8394,11 +8360,8 @@ export default function Offside() {
                 haptic([10, 30, 16]);
                 const acceptedAt = disclaimerAcceptedAt || new Date().toISOString();
                 setDisclaimerAcceptedAt(acceptedAt);
-                // Dal 1.3: niente schermata del livello (con la richiesta Premium) al primo avvio, si va
-                // dritti alla Home. Il livello resta facoltativo e si imposta dal profilo.
-                setOnboardingProfileDone(true);
-                persist(snapshot({ disclaimerAcceptedAt: acceptedAt, onboardingProfileDone: true }));
-                setScreen('regions');
+                persist(snapshot({ disclaimerAcceptedAt: acceptedAt }));
+                setScreen(onboardingProfileDone ? 'regions' : 'onboarding');
               }}
               disabled={!disclaimerAccepted}
               className={`os-focus os-btn w-full py-4 text-[14px] uppercase tracking-wide ${disclaimerAccepted ? 'os-btn-primary os-power-on' : 'os-btn-off'}`}
@@ -8516,29 +8479,6 @@ export default function Offside() {
       <span style={{ fontFamily: BRICOLAGE, color: '#FFD0CB' }} className="flex-1 text-[13.5px] font-semibold leading-snug">{isEN ? 'When to stop and call a professional' : 'Quando fermarti e chiamare un professionista'}</span>
       <ChevronRight size={16} color={colors.red} />
     </button>
-  );
-  // Riga compatta per la pagina del percorso: le due voci restano a portata di tocco (le fonti servono per la
-  // linea guida Apple 1.4.1) ma occupano metà spazio, così l'allenamento di oggi si vede subito.
-  const renderRedFlagsPill = () => (
-    <button type="button" onClick={() => { haptic(8); setShowRedFlags(true); }} aria-haspopup="dialog"
-      className="os-focus os-press [--press:0.97] inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-[12.5px] font-semibold"
-      style={{ fontFamily: BRICOLAGE, color: '#FFD0CB', background: 'rgba(255,107,94,0.10)', border: '1px solid rgba(255,107,94,0.32)' }}>
-      <Siren size={14} color={colors.red} weight="fill" />{isEN ? 'When to stop and call a professional' : 'Quando fermarti e chiamare un professionista'}
-    </button>
-  );
-  const renderSafetyRow = (injuryKey, extraClass = '') => (
-    <div data-rv="" className={`grid grid-cols-2 gap-2 ${extraClass}`}>
-      <button type="button" onClick={() => { haptic(8); setShowRedFlags(true); }} aria-haspopup="dialog"
-        className="os-focus os-press [--press:0.97] flex items-center justify-center gap-2 rounded-full px-3 py-2.5 text-[13px] font-semibold leading-tight"
-        style={{ fontFamily: BRICOLAGE, color: '#FFD0CB', background: 'rgba(255,107,94,0.10)', border: '1px solid rgba(255,107,94,0.32)' }}>
-        <Siren size={15} color={colors.red} weight="fill" className="flex-shrink-0" />{isEN ? 'When to stop' : 'Quando fermarti'}
-      </button>
-      <button type="button" onClick={() => openSources(injuryKey)} aria-haspopup="dialog"
-        className="os-focus os-press [--press:0.97] flex items-center justify-center gap-2 rounded-full px-3 py-2.5 text-[13px] font-semibold leading-tight"
-        style={{ fontFamily: BRICOLAGE, color: colors.ink, background: 'rgba(125,255,168,0.08)', border: '1px solid rgba(125,255,168,0.28)' }}>
-        <BookOpen size={15} color={LED_GREEN} weight="fill" className="flex-shrink-0" />{isEN ? 'Sources' : 'Fonti scientifiche'}
-      </button>
-    </div>
   );
   const renderRedFlagsContent = () => (
     <div>
@@ -8677,7 +8617,7 @@ export default function Offside() {
       : (isEN ? `${PREMIUM_PRICE.en}/month` : `${PREMIUM_PRICE.it}/mese`);
   })();
 
-  const screenTitle = screen === 'regions' ? (regionsTab === 'prevention' ? (isEN ? 'Prevention' : 'Prevenzione') : (isEN ? 'Today' : 'Oggi')) : screen === 'triage' ? (isEN ? 'Not sure what it is?' : 'Non sai cosa hai?') : screen === 'triageResults' ? (isEN ? 'Possible matches' : 'Possibili corrispondenze') : screen === 'firstaid' ? (isEN ? 'First aid' : 'Primi soccorsi') : screen === 'premium' ? 'Premium' : screen === 'profile' ? (isEN ? 'Your profile' : 'Il tuo profilo') : screen === 'physios' ? (isEN ? 'Physiotherapists' : 'Fisioterapisti') : screen === 'movementScreen' ? (isEN ? 'Movement screening' : 'Screening del movimento') : screen === 'teamRegister' ? (isEN ? 'Register your team' : 'Registra la squadra') : screen === 'teamLogin' ? (isEN ? 'Team login' : 'Accedi alla squadra') : screen === 'teamForgot' ? (isEN ? 'New password' : 'Nuova password') : screen === 'teamDashboard' ? (teamAuth?.teamName || 'Offside Squadre') : screen === 'injuries' ? (selectedRegion && regionLabels[selectedRegion] ? regionLabels[selectedRegion] : (isEN ? 'Injuries' : 'Infortuni')) : (isEN ? 'Your recovery' : 'Il tuo percorso');
+  const screenTitle = screen === 'regions' ? (regionsTab === 'prevention' ? (isEN ? 'Prevention' : 'Prevenzione') : (isEN ? 'Today' : 'Oggi')) : screen === 'triage' ? (isEN ? 'Not sure what it is?' : 'Non sai cosa hai?') : screen === 'triageResults' ? (isEN ? 'Possible matches' : 'Possibili corrispondenze') : screen === 'firstaid' ? (isEN ? 'First aid' : 'Primi soccorsi') : screen === 'premium' ? 'Premium' : screen === 'shield' ? (isEN ? 'Shield' : 'Scudo') : screen === 'profile' ? (isEN ? 'Your profile' : 'Il tuo profilo') : screen === 'physios' ? (isEN ? 'Physiotherapists' : 'Fisioterapisti') : screen === 'movementScreen' ? (isEN ? 'Movement screening' : 'Screening del movimento') : screen === 'teamRegister' ? (isEN ? 'Register your team' : 'Registra la squadra') : screen === 'teamLogin' ? (isEN ? 'Team login' : 'Accedi alla squadra') : screen === 'teamForgot' ? (isEN ? 'New password' : 'Nuova password') : screen === 'teamDashboard' ? (teamAuth?.teamName || 'Offside Squadre') : screen === 'injuries' ? (selectedRegion && regionLabels[selectedRegion] ? regionLabels[selectedRegion] : (isEN ? 'Injuries' : 'Infortuni')) : (isEN ? 'Your recovery' : 'Il tuo percorso');
 
   // Sessione guidata aperta: quali esercizi, con quali spunte e cosa succede alla fine.
   const sessionCfg = (() => {
@@ -8725,8 +8665,532 @@ export default function Offside() {
   })();
   if (sessionCfg) lastSessionCfgRef.current = sessionCfg;
   const openSession = (kind, opts = {}) => { haptic([10, 30, 10]); setSession({ kind, ...opts }); };
+
+  // ------------------------------------------------------------------------------------
+  // Scudo 3D: zone da proteggere (calcolo in shield.js), storico infortuni, maglia, "Dicci chi sei".
+  // ------------------------------------------------------------------------------------
+  const shieldOn = screen === 'shield' || screen === 'premium' || (screen === 'regions' && regionsTab === 'prevention');
+  const injuryLabelOf = (k) => (HISTORY_EXTRA[k] ? (isEN ? HISTORY_EXTRA[k].en : HISTORY_EXTRA[k].it) : (injuriesData[k] ? injuriesData[k].label : k));
+  const zoneOfKey = (k) => (HISTORY_EXTRA[k] ? HISTORY_EXTRA[k].zone : regionOfInjury(k, injuriesData));
+  const shieldKitEff = shieldKit || DEFAULT_KIT(isEN);
+  const shield = shieldOn ? (() => {
+    const cur = heroKey || null;   // il percorso aperto, come in Home
+    let pain = null;
+    if (cur) {
+      const log = dailyLog[cur] || {};
+      for (let i = 0; i < 14; i++) { const d = new Date(); d.setDate(d.getDate() - i); const e = log[toISODate(d)]; if (e && typeof e.pain === 'number') pain = Math.max(pain ?? 0, e.pain); }
+    }
+    const since7 = Date.now() - 7 * 864e5;
+    const totals = {};
+    Object.keys(preventionData).forEach((z) => { totals[z] = preventionData[z].exercises.length; });
+    return computeShield({
+      history: injuryHistory, currentInjury: cur, currentPain: pain, wellnessLevel: computeWellnessRisk(wellnessCheckins).level,
+      screenings: movementScreenings, preventionProgress, preventionTotals: totals, warmupDays7: warmupLog.filter((d) => new Date(d).getTime() >= since7).length,
+      age: userProfile.age, position: playerPosition, regions, injuryLabel: injuryLabelOf, isEN,
+    });
+  })() : null;
+  const SH_COL = { rosso: colors.red, giallo: colors.orange, verde: colors.accent };
+  const shLevel = (l) => (isEN ? { rosso: 'Protect now', giallo: 'Keep an eye on it', verde: 'OK for now' } : { rosso: 'Da blindare', giallo: 'Da curare', verde: 'Ok per ora' })[l] || '';
+  const shSide = (s) => (s === 'L' ? (isEN ? 'left side' : 'lato sinistro') : s === 'R' ? (isEN ? 'right side' : 'lato destro') : s === 'B' ? (isEN ? 'both sides' : 'entrambi i lati') : s === '?' ? (isEN ? 'side not sure' : 'lato non ricordato') : '');
+  const zoneName = (z, side) => `${regionLabels[z] || z}${side ? ` · ${shSide(side)}` : ''}`;
+  const shChip = (level) => (
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-wide whitespace-nowrap" style={{ color: SH_COL[level], background: `${SH_COL[level]}1a`, border: `1px solid ${SH_COL[level]}55`, fontFamily: BRICOLAGE }}>
+      <span className="w-1.5 h-1.5 rounded-full" style={{ background: SH_COL[level], boxShadow: `0 0 8px ${SH_COL[level]}` }} />{shLevel(level)}
+    </span>
+  );
+  const srcChip = (id) => (id && SOURCES[id] ? (
+    <button type="button" onClick={() => openSources('g:scudo')} className="os-focus inline-flex items-center gap-1 ml-1.5 align-middle rounded-full px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap" style={{ color: LED_TEAL, background: 'rgba(114,230,242,0.08)', border: '1px solid rgba(114,230,242,0.25)' }}>
+      <BookOpen size={11} />{srcShort(id)}
+    </button>
+  ) : null);
+  const shieldTopLine = () => {
+    const z = shield && shield.top[0];
+    if (!z) return isEN ? 'All your areas are green' : 'Tutte le tue zone sono in verde';
+    return `${isEN ? 'Priority' : 'Priorità'}: ${zoneName(z, shield.zones[z].side)}`;
+  };
+  const openShield = (from) => {
+    haptic(8);
+    shieldFromRef.current = from || screen;
+    setShieldZone(null); setHistoryDel(null);
+    trackEvent('shield_opened', { from: from || screen, premium: premiumUnlocked ? 1 : 0 });
+    setScreen('shield');
+  };
+  const selectShieldZone = (z) => { if (z && z !== shieldZone) haptic(8); setShieldZone(z || null); };
+  const saveHistory = (next) => { setInjuryHistory(next); persist(snapshot({ injuryHistory: next })); };
+  const openHistoryAdd = (preset = {}) => { haptic(8); setHistoryAdd({ zone: null, key: null, side: null, when: null, times: 1, surgery: false, ...preset }); };
+  const commitHistoryAdd = () => {
+    const h = historyAdd;
+    if (!h || !h.key || !h.when) return;
+    const entry = { id: `${Date.now()}`, key: h.key, side: SHIELD_SIDED[h.zone] ? (h.side || '?') : 'B', when: h.when, times: h.times || 1, surgery: !!h.surgery };
+    saveHistory([entry, ...injuryHistory].slice(0, 30));
+    trackEvent('shield_history_added', { injury: h.key, when: h.when });
+    haptic([10, 30, 10]);
+    setHistoryAdd(null);
+  };
+  const removeHistory = (id) => { saveHistory(injuryHistory.filter((h) => h.id !== id)); setHistoryDel(null); };
+  const saveKit = (patch) => { const next = { ...shieldKitEff, ...patch }; setShieldKit(next); persist(snapshot({ shieldKit: next })); };
+  if (historyAdd) lastHistoryAddRef.current = historyAdd;
+
+  // "Dicci chi sei": si apre da solo una volta dopo l'acquisto nell'app, poi resta in Premium.
+  const openAbout = () => {
+    setAboutDraft({ name: '', team: '', role: '', source: '', email: '', emailConsent: false, ...(customerProfile && customerProfile.sentAt ? customerProfile : {}) });
+    setAboutStatus('idle');
+    setAboutOpen(true);
+  };
+  const maybeAskAbout = () => { if (!IS_NATIVE || (customerProfile && (customerProfile.sentAt || customerProfile.skippedAt))) return; setTimeout(openAbout, 900); };
+  const closeAbout = () => {
+    setAboutOpen(false);
+    if (!customerProfile || (!customerProfile.sentAt && !customerProfile.skippedAt)) {
+      const next = { skippedAt: new Date().toISOString() };
+      setCustomerProfileState(next);
+      persist(snapshot({ customerProfile: next }));
+    }
+  };
+  const sendAbout = async (clear = false) => {
+    if (aboutStatus === 'sending') return;
+    const d = clear ? { name: '', team: '', role: '', source: '', email: '', emailConsent: false } : { ...(aboutDraft || {}) };
+    if (!clear && d.emailConsent && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(d.email || '').trim())) { setAboutStatus('bademail'); return; }
+    setAboutStatus('sending');
+    try {
+      await setCustomerProfile(d);
+      const next = clear ? { skippedAt: new Date().toISOString() } : { name: (d.name || '').trim(), team: (d.team || '').trim(), role: d.role || '', source: d.source || '', email: d.emailConsent ? String(d.email || '').trim() : '', emailConsent: !!d.emailConsent, sentAt: new Date().toISOString() };
+      setCustomerProfileState(next);
+      persist(snapshot({ customerProfile: next }));
+      trackEvent(clear ? 'customer_profile_deleted' : 'customer_profile_sent', clear ? {} : { role: d.role || 'none', source: d.source || 'none' });
+      setAboutStatus(clear ? 'cleared' : 'sent');
+      setTimeout(() => setAboutOpen(false), 800);
+    } catch (err) {
+      setAboutStatus('error');
+    }
+  };
+
+  const renderShield = () => {
+    const sh = shield;
+    if (!sh) return null;
+    const locked = !premiumUnlocked;
+    const detailKey = locked ? null : (shieldZone || sh.top[0] || null);
+    const dz = detailKey ? sh.zones[detailKey] : null;
+    const h3d = 460;
+    const rank = (r) => (r.strong ? 2 : r.base ? 0 : 1);
+    const reasons = dz ? [...dz.plus].sort((a, b) => rank(b) - rank(a)) : [];
+    const isCurZone = !!(dz && sh.current && sh.current.zone === detailKey);
+    const prevCount = detailKey && preventionData[detailKey] ? preventionData[detailKey].exercises.length : 0;
+    const suggestions = Object.keys(injuryDates || {}).filter((k) => injuriesData[k] && k !== (sh.current && sh.current.key) && WATCH[k] && !HISTORY_SKIP.includes(k) && !injuryHistory.some((x) => x.key === k));
+    const whenLabel = (key) => { const o = WHEN_OPTIONS.find((w) => w.key === key); return o ? (isEN ? o.en : o.it) : ''; };
+    const noD = (
+      <div className="flex flex-col items-center justify-center text-center gap-2 px-6" style={{ height: 200 }}>
+        <Cube size={28} color={LED_TEAL} />
+        <p style={{ color: colors.mutedInk }} className="text-[13px] leading-snug max-w-[28ch]">{isEN ? '3D is not available on this device: your areas are listed below.' : 'Il 3D non è disponibile su questo telefono: trovi le tue zone qui sotto.'}</p>
+      </div>
+    );
+    const reasonRow = (r, i, color) => (
+      <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug" style={{ color: r.strong ? colors.ink : '#C9D6CF' }}>
+        <span className="mt-[7px] w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: r.strong ? color : 'rgba(255,255,255,0.35)', boxShadow: r.strong ? `0 0 8px ${color}` : 'none' }} />
+        <span>{r.t}{srcChip(r.src)}</span>
+      </li>
+    );
+    return (
+      <div>
+        <div data-rv="" className="mb-4">
+          <div className="flex items-center gap-2 mb-2">
+            <span style={{ color: LED_GREEN, fontFamily: BRICOLAGE, letterSpacing: '0.16em' }} className="text-[10.5px] font-bold uppercase">{isEN ? '3D Shield' : 'Scudo 3D'}</span>
+            {locked
+              ? <span style={{ background: GOLD_GRADIENT, color: '#0B121A', fontFamily: BRICOLAGE }} className="rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.12em]">Premium</span>
+              : <span className="os-led-chip" style={{ fontSize: 11 }}><Check size={10} weight="bold" />{isEN ? 'Active' : 'Attivo'}</span>}
+          </div>
+          <h1 style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.025em' }} className="text-[30px] min-[380px]:text-[33px] font-bold leading-[1.02]">{isEN ? 'Your areas to protect' : 'Le tue zone da proteggere'}</h1>
+          <p style={{ color: colors.mutedInk }} className="text-[13.5px] leading-snug mt-1.5">{isEN ? 'Built from your past injuries, your current recovery, check-ins and screenings. Everything stays on your phone.' : 'Costruito con i tuoi infortuni passati, il percorso in corso, i check-in e gli screening. Tutto resta sul telefono.'}</p>
+        </div>
+
+        <div data-rv="" className="relative overflow-hidden rounded-[28px] mb-4" style={{ background: 'radial-gradient(110% 70% at 50% 0%, rgba(52,201,122,0.16), rgba(4,10,7,0) 62%), radial-gradient(80% 50% at 50% 100%, rgba(114,230,242,0.10), rgba(4,10,7,0) 70%), #050B08', border: '1px solid rgba(125,255,168,0.14)' }}>
+          <div aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ backgroundImage: 'linear-gradient(rgba(125,255,168,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(125,255,168,0.05) 1px, transparent 1px)', backgroundSize: '28px 28px', WebkitMaskImage: 'radial-gradient(80% 70% at 50% 45%, #000 35%, transparent 100%)', maskImage: 'radial-gradient(80% 70% at 50% 45%, #000 35%, transparent 100%)' }} />
+          {shield3dFailed ? noD : (
+            <LocalBoundary fallback={noD} onFail={() => setShield3dFailed(true)}>
+              <React.Suspense fallback={<ShieldLoading height={h3d} isEN={isEN} />}>
+                <Shield3D
+                  zones={sh.zones}
+                  locked={locked}
+                  kit={shieldKitEff}
+                  selected={locked ? null : shieldZone}
+                  onSelect={locked ? (z) => { if (z) goPremium('shield_body'); } : selectShieldZone}
+                  onFail={() => setShield3dFailed(true)}
+                  height={h3d}
+                  labels={regionLabels}
+                  isEN={isEN}
+                />
+              </React.Suspense>
+            </LocalBoundary>
+          )}
+          <div className="absolute left-3 right-3 top-3 flex items-start justify-between gap-2 pointer-events-none">
+            <div className="flex flex-col gap-1 rounded-2xl px-2.5 py-2" style={{ background: 'rgba(4,10,7,0.62)', border: '1px solid rgba(255,255,255,0.08)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
+              {locked ? (
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: colors.premiumGold }}><Lock size={11} weight="fill" />{isEN ? 'Locked · Premium' : 'Bloccato · Premium'}</span>
+              ) : ['rosso', 'giallo', 'verde'].map((l) => (
+                <span key={l} className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: '#D7E1EA' }}>
+                  <span className="w-2 h-2 rounded-full" style={{ background: SH_COL[l], boxShadow: `0 0 8px ${SH_COL[l]}` }} />{shLevel(l)}
+                </span>
+              ))}
+            </div>
+            <button type="button" onClick={() => { haptic(8); setKitOpen(true); }} className="os-focus os-press pointer-events-auto inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-bold" style={{ background: 'rgba(4,10,7,0.62)', border: '1px solid rgba(125,255,168,0.3)', color: LED_GREEN, backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
+              <TShirt size={14} />{isEN ? 'Kit' : 'Maglia'}
+            </button>
+          </div>
+          {!shield3dFailed && (
+            <p aria-hidden="true" className="absolute bottom-3 left-0 right-0 flex items-center justify-center gap-1.5 text-[11px] pointer-events-none" style={{ color: 'rgba(215,225,234,0.6)' }}>
+              <HandTap size={13} />{isEN ? 'Drag to rotate · tap an area' : 'Trascina per ruotare · tocca una zona'}
+            </p>
+          )}
+        </div>
+
+        {sh.current && (
+          <button data-rv="" type="button" onClick={() => resumeInjury(sh.current.key)} className="os-focus os-press [--press:0.985] os-panel-flat w-full flex items-center gap-3 px-4 py-3 mb-4 text-left hover:bg-white/5" style={{ borderColor: `${colors.red}55`, background: 'rgba(255,107,94,0.06)' }}>
+            <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(255,107,94,0.14)' }}><Bandage size={18} color={colors.red} /></span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-[10.5px] font-bold uppercase tracking-wider" style={{ color: colors.red }}>{isEN ? 'Right now' : 'Adesso'}</span>
+              <span className="block text-[14px] font-bold leading-snug" style={{ color: colors.ink, fontFamily: BRICOLAGE }}>{isEN ? `Recovering from: ${sh.current.label}` : `In recupero: ${sh.current.label}`}</span>
+            </span>
+            <ChevronRight size={16} color={colors.mutedInk} />
+          </button>
+        )}
+
+        {locked ? (
+          <div className="relative mb-7">
+            <PremiumLockCard
+              icon={ShieldCheck}
+              badge={isEN ? 'New' : 'Novità'}
+              title={isEN ? 'Unlock your Shield' : 'Sblocca il tuo Scudo'}
+              text={isEN ? 'Your areas in green, yellow and red, the reasons with the studies behind them, and the right session for each one. Your history stays free.' : 'Le tue zone in verde, giallo e rosso, il perché con gli studi dietro e la sessione giusta per ognuna. Lo storico resta gratis.'}
+              cta={isEN ? 'Unlock Premium' : 'Sblocca Premium'}
+              onUnlock={() => goPremium('shield')}
+            />
+          </div>
+        ) : dz ? (
+          <div data-rv="" className="os-panel-flat p-4 mb-7" style={{ borderColor: `${SH_COL[dz.level]}44` }}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: SH_COL[dz.level] }}>{shieldZone ? (isEN ? 'Selected area' : 'Zona scelta') : (isEN ? 'Your top priority' : 'La tua priorità numero 1')}</p>
+                <h2 style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.01em' }} className="text-[20px] font-bold leading-tight mt-0.5">{zoneName(detailKey, dz.side)}</h2>
+              </div>
+              {shChip(dz.level)}
+            </div>
+            {SHIELD_SIDED[detailKey] && (
+              <div className="grid grid-cols-2 gap-2 mt-3">
+                {['L', 'R'].map((s) => {
+                  const lv = s === 'L' ? dz.levelL : dz.levelR;
+                  return (
+                    <div key={s} className="rounded-xl px-3 py-2" style={{ background: 'rgba(255,255,255,0.04)', border: `1px solid ${SH_COL[lv]}33` }}>
+                      <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: colors.mutedInk }}>{s === 'L' ? (isEN ? 'Left' : 'Sinistra') : (isEN ? 'Right' : 'Destra')}</p>
+                      <p className="text-[13px] font-bold mt-0.5" style={{ color: SH_COL[lv] }}>{shLevel(lv)}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <ul className="mt-3.5 space-y-2.5">
+              {reasons.map((r, i) => reasonRow(r, i, SH_COL[dz.level]))}
+              {dz.minus.map((r, i) => (
+                <li key={`m${i}`} className="flex gap-2.5 text-[13.5px] leading-snug" style={{ color: '#C9D6CF' }}>
+                  <Check size={14} color={colors.accent} className="mt-[3px] flex-shrink-0" /><span>{r.t}{srcChip(r.src)}</span>
+                </li>
+              ))}
+              {!reasons.length && !dz.minus.length && (
+                <li className="text-[13.5px] leading-snug" style={{ color: colors.mutedInk }}>{isEN ? 'Nothing specific for this area from your data.' : 'Dai tuoi dati non c\'è niente di particolare per questa zona.'}</li>
+              )}
+            </ul>
+            {isCurZone ? (
+              <button type="button" onClick={() => resumeInjury(sh.current.key)} className="os-focus os-btn os-btn-primary w-full py-3.5 mt-4 text-[14px] uppercase tracking-wide">
+                <ArrowRight size={16} />{isEN ? 'Back to your recovery' : 'Torna al tuo percorso'}
+              </button>
+            ) : prevCount > 0 && (
+              <button type="button" onClick={() => { trackEvent('shield_session_started', { zone: detailKey }); openSession('prevention', { key: detailKey }); }} className="os-focus os-btn os-btn-teal w-full py-3.5 mt-4 text-[14px] uppercase tracking-wide">
+                <Play size={16} weight="fill" />{isEN ? `Train this area · ${prevCount} exercises` : `Allena questa zona · ${prevCount} esercizi`}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div data-rv="" className="os-panel-flat p-4 mb-7" style={{ borderColor: `${colors.accent}44` }}>
+            <p className="flex items-center gap-2 text-[15px] font-bold" style={{ color: colors.ink, fontFamily: BRICOLAGE }}><ShieldCheck size={17} color={colors.accent} />{isEN ? 'No area to protect right now' : 'Nessuna zona da blindare adesso'}</p>
+            <p className="text-[13px] leading-snug mt-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'With the data you have entered every area is green. Tap the body to see each area, or add your past injuries for a Shield that fits you.' : 'Con i dati che hai messo ogni zona è in verde. Tocca il corpo per vedere ogni zona, oppure aggiungi i tuoi infortuni passati per uno Scudo su misura.'}</p>
+          </div>
+        )}
+
+        {!locked && sh.top.length > 1 && (
+          <>
+            <SectionTitle title={isEN ? 'Your priorities' : 'Le tue priorità'} hint={isEN ? 'Tap one to see it on the body.' : 'Toccane una per vederla sul corpo.'} />
+            <div data-rv="" className="os-panel-flat overflow-hidden mb-7">
+              {sh.top.map((z, i) => {
+                const zz = sh.zones[z];
+                return (
+                  <button key={z} type="button" onClick={() => { selectShieldZone(z); window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' }); }} className="os-focus w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-white/5" style={{ borderTop: i ? '1px solid rgba(255,255,255,0.07)' : 'none' }}>
+                    <span style={{ fontFamily: BEBAS, color: SH_COL[zz.level], textShadow: `0 0 12px ${SH_COL[zz.level]}66` }} className="text-[26px] leading-none w-8 os-tabular">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[14.5px] font-bold leading-snug" style={{ color: colors.ink, fontFamily: BRICOLAGE }}>{zoneName(z, zz.side)}</span>
+                      <span className="block text-[12px] mt-0.5" style={{ color: SH_COL[zz.level] }}>{shLevel(zz.level)}</span>
+                    </span>
+                    <ChevronRight size={16} color={colors.mutedInk} />
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {!locked && !sh.personal && (
+          <div data-rv="" className="os-pitch-teal p-5 mb-7">
+            <PitchArc size={180} />
+            <p className="relative text-[18px] font-bold leading-tight" style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }}>{isEN ? 'Make the Shield yours' : 'Rendi lo Scudo tuo'}</p>
+            <p className="relative text-[13px] leading-snug mt-1" style={{ color: 'rgba(255,255,255,0.72)' }}>{isEN ? 'For now it only uses where footballers get hurt most often. Add your data:' : 'Per ora usa solo dove si fanno male più spesso i calciatori. Aggiungi i tuoi dati:'}</p>
+            <div className="relative mt-3 space-y-2">
+              {[
+                { icon: Plus, label: isEN ? 'Your past injuries' : 'I tuoi infortuni passati', on: () => openHistoryAdd() },
+                { icon: Heartbeat, label: isEN ? "Today's check-in" : 'Il check-in di oggi', on: () => { navKindRef.current = 'back'; setScreen('regions'); } },
+                { icon: Camera, label: isEN ? 'Movement screening' : 'Lo screening del movimento', on: () => setScreen('movementScreen') },
+              ].map((a) => (
+                <button key={a.label} type="button" onClick={a.on} className="os-focus os-press [--press:0.985] w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left" style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.12)' }}>
+                  <a.icon size={17} color={LED_TEAL} /><span className="flex-1 text-[14px] font-bold" style={{ color: '#FFFFFF' }}>{a.label}</span><ChevronRight size={15} color="rgba(255,255,255,0.6)" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <SectionTitle id="shield-history" title={isEN ? 'Your injury history' : 'Il tuo storico infortuni'} hint={isEN ? 'A past injury is the main risk factor: add yours, old ones too. It stays free.' : 'Un infortunio passato è il primo fattore di rischio: aggiungi i tuoi, anche quelli vecchi. È gratis.'} />
+        <div data-rv="" className="os-panel-flat overflow-hidden mb-3">
+          {injuryHistory.length === 0 && (
+            <p className="px-4 pt-4 pb-1 text-[13px] leading-snug" style={{ color: colors.mutedInk }}>{isEN ? 'Nothing here yet. Add every injury that kept you out, even years ago.' : 'Ancora vuoto. Aggiungi ogni infortunio che ti ha tenuto fuori, anche di anni fa.'}</p>
+          )}
+          {injuryHistory.map((hh, i) => {
+            const z = zoneOfKey(hh.key);
+            const Icon = z && regions[z] ? regions[z].icon : Bandage;
+            const label = injuryLabelOf(hh.key);
+            const meta = [SHIELD_SIDED[z] ? shSide(hh.side) : null, whenLabel(hh.when), hh.times > 1 ? (isEN ? `${hh.times >= 3 ? '3+' : hh.times} times` : `${hh.times >= 3 ? '3 o più' : hh.times} volte`) : null, hh.surgery ? (isEN ? 'surgery' : 'operazione') : null].filter(Boolean).join(' · ');
+            return (
+              <div key={hh.id} className="flex items-center gap-3 px-4 py-3" style={{ borderTop: i ? '1px solid rgba(255,255,255,0.07)' : 'none' }}>
+                <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(114,230,242,0.08)', border: '1px solid rgba(114,230,242,0.2)' }}><Icon size={17} color={LED_TEAL} /></span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[14px] font-bold leading-snug" style={{ color: colors.ink, fontFamily: BRICOLAGE }}>{label}</span>
+                  <span className="block text-[12px] leading-snug mt-0.5" style={{ color: colors.mutedInk }}>{meta}</span>
+                </span>
+                {historyDel === hh.id ? (
+                  <button type="button" onClick={() => removeHistory(hh.id)} className="os-focus rounded-full px-3 py-1.5 text-[12px] font-bold flex-shrink-0" style={{ color: colors.red, border: `1px solid ${colors.red}66` }}>{isEN ? 'Delete' : 'Elimina'}</button>
+                ) : (
+                  <button type="button" onClick={() => setHistoryDel(hh.id)} aria-label={isEN ? `Delete ${label}` : `Elimina ${label}`} className="os-focus w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 hover:bg-white/5"><Trash size={16} color={colors.mutedInk} /></button>
+                )}
+              </div>
+            );
+          })}
+          <button type="button" onClick={() => openHistoryAdd()} className="os-focus w-full flex items-center gap-2.5 px-4 py-3.5 text-left hover:bg-white/5" style={{ borderTop: injuryHistory.length ? '1px solid rgba(255,255,255,0.07)' : 'none', color: LED_TEAL }}>
+            <Plus size={16} /><span className="text-[14px] font-bold">{isEN ? 'Add a past injury' : 'Aggiungi un infortunio passato'}</span>
+          </button>
+        </div>
+        {suggestions.length > 0 ? (
+          <div data-rv="" className="mb-7">
+            <p className="text-[12px] mb-2" style={{ color: colors.mutedInk }}>{isEN ? 'From the paths you followed in Offside:' : 'Dai percorsi che hai seguito in Offside:'}</p>
+            <div className="flex flex-wrap gap-2">
+              {suggestions.map((k) => (
+                <button key={k} type="button" onClick={() => openHistoryAdd({ zone: zoneOfKey(k), key: k, when: whenFromDate(injuryDates[k]) })} className="os-focus os-chip os-press px-3 py-1.5 text-[12.5px] inline-flex items-center gap-1.5">
+                  <Plus size={12} />{injuriesData[k].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : <div className="mb-7" />}
+
+        {sh.watch.length > 0 && (
+          <>
+            <SectionTitle title={isEN ? 'What to watch out for' : 'A cosa stare attento'} hint={isEN ? 'After each of your injuries: what the studies say and what to train.' : 'Dopo ognuno dei tuoi infortuni: cosa dicono gli studi e cosa allenare.'} />
+            {locked ? (
+              <div className="relative mb-7">
+                <PremiumLockCard
+                  icon={ShieldAlert}
+                  title={isEN ? (sh.watch.length === 1 ? '1 thing to watch out for' : `${sh.watch.length} things to watch out for`) : (sh.watch.length === 1 ? '1 cosa a cui stare attento' : `${sh.watch.length} cose a cui stare attento`)}
+                  text={isEN ? 'With Premium: what each injury leaves behind, with the numbers from the studies and what to train.' : 'Con Premium: cosa lascia ogni infortunio, con i numeri degli studi e cosa allenare.'}
+                  cta={isEN ? 'Unlock Premium' : 'Sblocca Premium'}
+                  onUnlock={() => goPremium('shield_watch')}
+                  preview={sh.watch.map((w) => `${isEN ? 'After' : 'Dopo'}: ${w.label}`)}
+                />
+              </div>
+            ) : (
+              <div className="space-y-3 mb-7">
+                {sh.watch.map((w) => {
+                  const notes = w.notes.length ? w.notes : [{ t: isEN ? 'No specific extra risk is documented: keep the area strong with its prevention.' : 'Non è documentato un rischio in più specifico: tieni forte la zona con la sua prevenzione.', src: null }];
+                  const sideTxt = SHIELD_SIDED[w.zone] && (w.side === 'L' || w.side === 'R') ? ` · ${shSide(w.side)}` : '';
+                  return (
+                    <div key={w.id} data-rv="" className="os-panel-flat p-4">
+                      <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: LED_TEAL }}>{isEN ? 'After' : 'Dopo'}</p>
+                      <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[16px] font-bold leading-snug mt-0.5">{w.label}{sideTxt}</p>
+                      <ul className="mt-2.5 space-y-2">
+                        {notes.map((n, i) => (
+                          <li key={i} className="flex gap-2.5 text-[13.5px] leading-snug" style={{ color: '#C9D6CF' }}>
+                            <ShieldAlert size={15} color={colors.orange} className="mt-[2px] flex-shrink-0" /><span>{n.t}{srcChip(n.src)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      {w.fix && (
+                        <div className="mt-3 rounded-2xl p-3" style={{ background: 'rgba(114,230,242,0.06)', border: '1px solid rgba(114,230,242,0.18)' }}>
+                          <p className="text-[13px] leading-snug" style={{ color: colors.ink }}><ShieldCheck size={14} color={LED_TEAL} className="inline -mt-0.5 mr-1.5" />{w.fix.t}{srcChip(w.fix.src)}</p>
+                        </div>
+                      )}
+                      {preventionData[w.zone] && !(sh.current && sh.current.zone === w.zone) && (
+                        <button type="button" onClick={() => { trackEvent('shield_session_started', { zone: w.zone, from: 'watch' }); openSession('prevention', { key: w.zone }); }} className="os-focus inline-flex items-center gap-1.5 mt-2 text-[13px] font-bold py-1.5" style={{ color: LED_TEAL }}>
+                          <Play size={13} weight="fill" />{isEN ? `Train: ${regionLabels[w.zone].toLowerCase()}` : `Allena: ${regionLabels[w.zone].toLowerCase()}`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        <div data-rv="" className="os-panel-flat p-4 mb-2">
+          <p className="flex items-center gap-2 text-[14px] font-bold" style={{ color: colors.ink, fontFamily: BRICOLAGE }}><Info size={15} color={LED_TEAL} />{isEN ? 'How it works' : 'Come funziona'}</p>
+          <p className="text-[12.5px] leading-relaxed mt-1.5" style={{ color: colors.mutedInk }}>
+            {isEN
+              ? 'The Shield ranks the areas to protect using what you have entered in Offside: past injuries, current recovery, pain you logged, check-ins, screenings, prevention done, age and position. The numbers come from the studies cited; the weights are a cautious choice by Offside. It does not predict injuries: no test can (Bahr 2016). Everything stays on your phone. Educational information: it does not replace the advice of a doctor or physiotherapist.'
+              : 'Lo Scudo mette in ordine le zone da proteggere con quello che hai messo in Offside: infortuni passati, percorso in corso, dolore segnato, check-in, screening, prevenzione fatta, età e ruolo. I numeri vengono dagli studi citati, i pesi sono una scelta prudente di Offside. Non prevede gli infortuni: nessun test ci riesce (Bahr 2016). Tutto resta sul tuo telefono. Informazioni a scopo educativo: non sostituiscono il parere di un medico o di un fisioterapista.'}
+          </p>
+          <div className="mt-1">{renderSourcesLink('g:scudo', null, LED_TEAL)}</div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderHistoryAdd = () => {
+    const ha = historyAdd || lastHistoryAddRef.current;
+    if (!ha) return null;
+    const set = (patch) => setHistoryAdd((x) => (x ? { ...x, ...patch } : x));
+    const zoneInjuries = ha.zone && regions[ha.zone] ? [...(ha.zone === 'knee' ? ['acl'] : []), ...regions[ha.zone].injuries.filter((k) => WATCH[k] && !HISTORY_SKIP.includes(k) && injuriesData[k])] : [];
+    const chip = (on, label, onClick, key) => (
+      <button key={key} type="button" aria-pressed={on} onClick={() => { haptic(6); onClick(); }} className="os-focus os-press rounded-full px-3.5 py-2 text-[13px] font-semibold text-left" style={{ background: on ? LED_TEAL : 'rgba(255,255,255,0.05)', color: on ? '#06282D' : colors.ink, border: `1px solid ${on ? LED_TEAL : 'rgba(255,255,255,0.12)'}` }}>{label}</button>
+    );
+    const label = (t) => <p className="os-label mt-5 mb-2" style={{ color: colors.mutedInk }}>{t}</p>;
+    return (
+      <div>
+        {label(isEN ? 'Where' : 'Dove')}
+        <div className="flex flex-wrap gap-2">{Object.keys(regions).map((z) => chip(ha.zone === z, regionLabels[z], () => set({ zone: z, key: null, side: null }), z))}</div>
+        {ha.zone && (
+          <>
+            {label(isEN ? 'What' : 'Cosa')}
+            <div className="flex flex-wrap gap-2">{zoneInjuries.map((k) => chip(ha.key === k, injuryLabelOf(k), () => set({ key: k, surgery: k === 'acl' ? true : ha.surgery }), k))}</div>
+          </>
+        )}
+        {ha.key && SHIELD_SIDED[ha.zone] && (
+          <>
+            {label(isEN ? 'Which side' : 'Quale lato')}
+            <div className="flex flex-wrap gap-2">{SIDE_OPTIONS.map((o) => chip(ha.side === o.key, isEN ? o.en : o.it, () => set({ side: o.key }), o.key))}</div>
+          </>
+        )}
+        {ha.key && (
+          <>
+            {label(isEN ? 'When' : 'Quando')}
+            <div className="flex flex-wrap gap-2">{WHEN_OPTIONS.map((o) => chip(ha.when === o.key, isEN ? o.en : o.it, () => set({ when: o.key }), o.key))}</div>
+            {label(isEN ? 'How many times' : 'Quante volte')}
+            <div className="flex flex-wrap gap-2">{[1, 2, 3].map((n) => chip(ha.times === n, n === 3 ? (isEN ? '3 or more' : '3 o più') : String(n), () => set({ times: n }), n))}</div>
+            <label className="flex items-center gap-3 mt-5 cursor-pointer">
+              <input type="checkbox" checked={!!ha.surgery} onChange={(e) => set({ surgery: e.target.checked })} className="w-5 h-5 accent-[#72E6F2]" />
+              <span className="text-[13.5px]" style={{ color: colors.ink }}>{isEN ? 'I had surgery' : 'Ho fatto un\'operazione'}</span>
+            </label>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const renderKitSheet = () => {
+    const k = shieldKitEff;
+    const sameColors = (c) => Array.isArray(k.colors) && k.colors[0] === c[0] && k.colors[1] === c[1];
+    const label = (t, first) => <p className={`os-label mb-2 ${first ? '' : 'mt-5'}`} style={{ color: colors.mutedInk }}>{t}</p>;
+    const stepBtn = (d, aria) => (
+      <button type="button" aria-label={aria} onClick={() => { haptic(6); saveKit({ number: Math.min(99, Math.max(1, (k.number || 10) + d)) }); }} className="os-focus os-press w-11 h-11 rounded-full flex items-center justify-center text-[22px] font-bold" style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', color: colors.ink }}>{d < 0 ? '−' : '+'}</button>
+    );
+    return (
+      <div>
+        {label(isEN ? 'Number' : 'Numero', true)}
+        <div className="flex items-center gap-3">
+          {stepBtn(-1, isEN ? 'Lower number' : 'Numero più basso')}
+          <input type="number" inputMode="numeric" min={1} max={99} value={k.number || ''} aria-label={isEN ? 'Shirt number' : 'Numero di maglia'}
+            onChange={(e) => { const n = parseInt(e.target.value, 10); if (n >= 1 && n <= 99) saveKit({ number: n }); }}
+            className="os-focus w-24 rounded-2xl text-center bg-white/5 border border-white/10 os-tabular" style={{ fontFamily: BEBAS, color: colors.ink, fontSize: 44, lineHeight: 1, padding: '6px 0' }} />
+          {stepBtn(1, isEN ? 'Higher number' : 'Numero più alto')}
+        </div>
+        {label(isEN ? 'Flag on the chest' : 'Bandiera sul petto')}
+        <div className="grid grid-cols-2 min-[460px]:grid-cols-3 gap-2">
+          {KIT_FLAGS.map((f) => {
+            const on = k.flag === f.key;
+            return (
+              <button key={f.key} type="button" aria-pressed={on} onClick={() => { haptic(6); saveKit({ flag: f.key }); }} className="os-focus os-press flex items-center gap-2 rounded-xl px-2.5 py-2 text-left" style={{ border: on ? `1.5px solid ${LED_GREEN}` : '1px solid rgba(255,255,255,0.1)', background: on ? 'rgba(125,255,168,0.08)' : 'rgba(255,255,255,0.03)' }}>
+                <span className="w-7 h-5 rounded-[4px] flex-shrink-0" style={{ background: f.css, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.18)' }} />
+                <span className="text-[12.5px] font-semibold truncate" style={{ color: colors.ink }}>{isEN ? f.en : f.it}</span>
+              </button>
+            );
+          })}
+        </div>
+        {label(isEN ? 'Colours' : 'Colori')}
+        <div className="grid grid-cols-3 min-[380px]:grid-cols-4 gap-2">
+          {KIT_COLORS.map((c) => {
+            const on = sameColors(c.c);
+            const name = isEN ? c.en : c.it;
+            return (
+              <button key={c.key} type="button" aria-pressed={on} aria-label={name} onClick={() => { haptic(6); saveKit({ colors: c.c }); }} className="os-focus os-press rounded-xl p-1.5 flex flex-col items-center gap-1" style={{ border: on ? `1.5px solid ${LED_GREEN}` : '1px solid rgba(255,255,255,0.1)', background: on ? 'rgba(125,255,168,0.08)' : 'rgba(255,255,255,0.03)' }}>
+                <span className="w-full h-8 rounded-lg" style={{ background: `repeating-linear-gradient(90deg, ${c.c[0]} 0 8px, ${c.c[1]} 8px 16px)`, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.16)' }} />
+                <span className="text-[10.5px] leading-tight text-center" style={{ color: on ? colors.ink : colors.mutedInk }}>{name}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11.5px] leading-relaxed mt-4" style={{ color: colors.mutedInk }}>{isEN ? 'Just flags and colours: no real club names or badges.' : 'Solo bandiere e colori: niente nomi o stemmi di squadre vere.'}</p>
+      </div>
+    );
+  };
+
+  const renderAbout = () => {
+    const d = aboutDraft || {};
+    const set = (patch) => { setAboutDraft((x) => ({ ...(x || {}), ...patch })); if (aboutStatus === 'bademail' || aboutStatus === 'error') setAboutStatus('idle'); };
+    const inputCls = 'os-focus w-full rounded-xl px-3.5 py-3 text-[15px] bg-white/5 border border-white/10 placeholder:text-white/35';
+    const label = (t) => <p className="os-label mt-5 mb-2" style={{ color: colors.mutedInk }}>{t}</p>;
+    const chip = (on, text, onClick, key) => (
+      <button key={key} type="button" aria-pressed={on} onClick={() => { haptic(6); onClick(); }} className="os-focus os-press rounded-full px-3.5 py-2 text-[13px] font-semibold" style={{ background: on ? colors.premiumGold : 'rgba(255,255,255,0.05)', color: on ? '#0B121A' : colors.ink, border: `1px solid ${on ? colors.premiumGold : 'rgba(255,255,255,0.12)'}` }}>{text}</button>
+    );
+    return (
+      <div>
+        <p className="text-[13.5px] leading-relaxed" style={{ color: colors.ink }}>{isEN ? 'It helps us understand who uses Offside and how you found us, so we can make it better. You can skip: Premium works the same.' : 'Ci aiuta a capire chi usa Offside e come ci hai trovato, per migliorarla. Puoi saltare: Premium funziona uguale.'}</p>
+        {label(isEN ? 'Name' : 'Nome')}
+        <input className={inputCls} style={{ color: colors.ink }} value={d.name || ''} onChange={(e) => set({ name: e.target.value })} autoComplete="given-name" maxLength={60} />
+        {label(isEN ? 'Team' : 'Squadra')}
+        <input className={inputCls} style={{ color: colors.ink }} value={d.team || ''} onChange={(e) => set({ team: e.target.value })} maxLength={80} placeholder={isEN ? 'e.g. your club and age group' : 'es. la tua squadra e la categoria'} />
+        {label(isEN ? 'Role' : 'Ruolo')}
+        <div className="flex flex-wrap gap-2">{ABOUT_ROLES.map((o) => chip(d.role === o.key, isEN ? o.en : o.it, () => set({ role: d.role === o.key ? '' : o.key }), o.key))}</div>
+        {label(isEN ? 'How did you find us?' : 'Come ci hai conosciuto?')}
+        <div className="flex flex-wrap gap-2">{ABOUT_SOURCES.map((o) => chip(d.source === o.key, isEN ? o.en : o.it, () => set({ source: d.source === o.key ? '' : o.key }), o.key))}</div>
+        <label className="flex items-start gap-3 mt-5 cursor-pointer">
+          <input type="checkbox" checked={!!d.emailConsent} onChange={(e) => set({ emailConsent: e.target.checked })} className="w-5 h-5 mt-0.5 flex-shrink-0 accent-[#F5C451]" />
+          <span className="text-[13.5px] leading-snug" style={{ color: colors.ink }}>{isEN ? 'You can email me about Offside news (no spam, unsubscribe anytime)' : 'Potete scrivermi via email per le novità di Offside (niente spam, mi cancello quando voglio)'}</span>
+        </label>
+        {d.emailConsent && (
+          <input type="email" inputMode="email" autoComplete="email" className={`${inputCls} mt-2`} style={{ color: colors.ink }} value={d.email || ''} onChange={(e) => set({ email: e.target.value })} placeholder={isEN ? 'name@email.com' : 'nome@email.it'} maxLength={120} />
+        )}
+        {aboutStatus === 'bademail' && <p role="alert" style={{ color: colors.red }} className="text-[12.5px] mt-2">{isEN ? 'Check the email address.' : 'Controlla l\'indirizzo email.'}</p>}
+        {aboutStatus === 'error' && <p role="alert" style={{ color: colors.red }} className="text-[12.5px] mt-2">{isEN ? 'Not sent. Please try again in a moment.' : 'Non inviato. Riprova tra poco.'}</p>}
+        {aboutStatus === 'cleared' && <p role="status" style={{ color: colors.accent }} className="text-[12.5px] mt-2">{isEN ? 'Deleted.' : 'Cancellati.'}</p>}
+        <p className="text-[11.5px] leading-relaxed mt-4" style={{ color: colors.mutedInk }}>
+          {isEN
+            ? 'Your answers go to RevenueCat, the service that manages subscriptions, linked to your subscription. The email only if you tick the box. You can change or delete them anytime from Premium. '
+            : 'Le risposte vanno a RevenueCat, il servizio che gestisce gli abbonamenti, collegate al tuo abbonamento. L\'email solo se spunti la casella. Puoi cambiarle o cancellarle quando vuoi da Premium. '}
+          <a href="/privacy.html" className="underline" style={{ color: colors.mutedInk }}>{isEN ? 'Privacy policy' : 'Informativa privacy'}</a>
+        </p>
+        {customerProfile && customerProfile.sentAt && (
+          <button type="button" onClick={() => sendAbout(true)} className="os-focus text-[12.5px] font-semibold underline mt-2 py-1.5" style={{ color: colors.red }}>{isEN ? 'Delete what I sent' : 'Cancella i dati inviati'}</button>
+        )}
+      </div>
+    );
+  };
   overlayCloseRef.current = celebration ? closeCelebration
     : sessionCfg ? () => setSession(null)
+    : aboutOpen ? closeAbout
+    : kitOpen ? () => setKitOpen(false)
+    : historyAdd ? () => setHistoryAdd(null)
     : sourcesFor !== null ? () => setSourcesFor(null)
     : showRedFlags ? () => setShowRedFlags(false)
     : (screen === 'regions' && expandedPrevention) ? () => setExpandedPrevention(null)
@@ -8741,7 +9205,7 @@ export default function Offside() {
   const isTeamScreen = TEAM_SCREENS.includes(screen);
   // Con un foglio o la sessione guidata aperti, il resto dell'app non è raggiungibile
   // (né col tocco né con la tastiera o i lettori di schermo).
-  const overlayOpen = !!sessionCfg || showRedFlags || sourcesFor !== null || (screen === 'regions' && (!!expandedPrevention || warmupOpen));
+  const overlayOpen = !!sessionCfg || showRedFlags || sourcesFor !== null || (screen === 'regions' && (!!expandedPrevention || warmupOpen)) || !!historyAdd || kitOpen || aboutOpen;
   const screenEnterClass = vtSupported ? '' : 'os-screen-in';
   const screenEnterX = screenDirRef.current === 'back' ? '-28px' : screenDirRef.current === 'tab' ? '0px' : '28px';
   const topLeading = screen === 'regions' ? (
@@ -8822,7 +9286,7 @@ export default function Offside() {
                     <div className="relative flex flex-wrap items-center gap-2 mt-5">
                       {hero.streakCount > 0 && (
                         <span style={{ backgroundColor: 'rgba(255,217,160,0.12)', color: '#FFD9A0', border: '1px solid rgba(255,217,160,0.2)' }} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-bold">
-                          <Flame size={13} weight="fill" />{isEN ? `${hero.streakCount}-session streak` : (hero.streakCount === 1 ? '1 presenza' : `${hero.streakCount} presenze di fila`)}
+                          <Flame size={13} weight="fill" />{isEN ? `${hero.streakCount}-session streak` : `${hero.streakCount} presenze di fila`}
                         </span>
                       )}
                       {hero.exTotal > 0 && (
@@ -8882,7 +9346,7 @@ export default function Offside() {
                     </div>
                   </div>
                 )}
-                <div className="mt-3 flex">{renderRedFlagsPill()}</div>
+                <div className="mt-3">{renderRedFlagsBar()}</div>
               </div>
             ) : (selectedInjury && injuriesData[selectedInjury] && !injuryDates[selectedInjury]) ? (
               <div data-rv="" className="os-pitch os-floodsweep p-5 mb-4">
@@ -9048,7 +9512,8 @@ export default function Offside() {
                   </button>
                 </div>
 
-                <SectionTitle id="sez-trova" title={isEN ? 'Find your injury' : 'Trova il tuo infortunio'} hint={isEN ? 'Search by name or tap the area that hurts.' : 'Cercalo per nome o tocca la zona che fa male.'} />
+                <SectionTitle id="sez-trova" title={isEN ? 'Find your injury' : 'Trova il tuo infortunio'} hint={isEN ? 'Four steps to a phase-by-phase plan.' : 'Quattro tappe per avere un percorso fase per fase.'} />
+                <FlowSteps current={0} isEN={isEN} />
                 <InjurySearch
                   injuriesData={injuriesData}
                   regions={regions}
@@ -9068,6 +9533,31 @@ export default function Offside() {
                   />
                 </div>
 
+                <SectionTitle title={isEN ? 'Or choose the area' : 'Oppure scegli la zona'} aside={<span className="os-led-chip">{Object.keys(regions).length}</span>} />
+                <div className="os-shelf mb-6" data-rv="">
+                  {Object.entries(regions).map(([key, data]) => {
+                    const count = data.injuries.filter((k) => injuriesData[k]).length;
+                    const live = activeInjuryKeys.some((k) => data.injuries.includes(k));
+                    return (
+                      <button key={key} onClick={(e) => { const fig = e.currentTarget.querySelector('[data-vt-fig]'); if (fig) { fig.style.viewTransitionName = 'os-region-fig'; regionVtRef.current = true; } openRegion(key); }} className="os-focus os-press [--press:0.97] os-shelf-card os-panel w-[152px] flex flex-col overflow-hidden text-left" style={live ? { borderColor: `${LED_GREEN}77`, boxShadow: `0 0 0 3px ${colors.accent}22, 0 14px 32px -18px rgba(0,0,0,0.85)` } : undefined}>
+                        <div className="os-pitch relative h-[132px] w-full flex items-end justify-between pl-4 pr-3 pb-2.5" style={{ borderRadius: 0, border: 0, boxShadow: 'none' }}>
+                          <span data-vt-fig="" className="block"><RegionFigure region={key} height={112} /></span>
+                          <div className="text-right">
+                            <p style={{ fontFamily: BEBAS, color: '#FFFFFF' }} className="text-[36px] leading-none os-tabular">{count}</p>
+                            <p style={{ fontFamily: BRICOLAGE, color: 'rgba(255,255,255,0.58)', letterSpacing: '0.12em' }} className="text-[8.5px] font-bold uppercase mt-0.5">{count === 1 ? (isEN ? 'injury' : 'infortunio') : (isEN ? 'injuries' : 'infortuni')}</p>
+                          </div>
+                          {live && (
+                            <span className="os-led-chip absolute top-2 right-2" style={{ fontSize: 11 }}><span className="os-live" />{isEN ? 'In progress' : 'In corso'}</span>
+                          )}
+                        </div>
+                        <div className="flex-1 flex items-center justify-between gap-1.5 px-3.5 py-3">
+                          <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[13.5px] font-bold leading-tight">{regionLabels[key]}</p>
+                          <ChevronRight size={14} color={colors.mutedInk} className="flex-shrink-0" />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </>
             ) : (
               <>
@@ -9077,13 +9567,21 @@ export default function Offside() {
                     <span style={{ color: LED_GREEN }} className="text-sm font-semibold">{isEN ? `Back to ${injuriesData[selectedInjury].label}` : `Torna a ${injuriesData[selectedInjury].label}`}</span>
                   </button>
                 )}
-                <SectionTitle title={isEN ? 'Train so you don\'t get hurt' : 'Allenati per non farti male'} hint={isEN ? 'The best time to work on an injury is before it happens: nothing needs to hurt.' : 'Il momento migliore per lavorare su un infortunio è prima che succeda: non serve avere nulla che fa male.'} />
+                <button data-rv="" type="button" onClick={() => openShield('regions')} className="os-focus os-press [--press:0.985] relative w-full overflow-hidden rounded-[26px] mb-7 text-left flex items-stretch" style={{ background: 'radial-gradient(110% 120% at 100% 10%, rgba(125,255,168,0.20), rgba(0,0,0,0) 58%), linear-gradient(160deg, #0A1A12, #050B08)', border: '1px solid rgba(125,255,168,0.2)', boxShadow: '0 18px 40px -24px rgba(125,255,168,0.45)' }}>
+                  <span aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ backgroundImage: 'linear-gradient(rgba(125,255,168,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(125,255,168,0.05) 1px, transparent 1px)', backgroundSize: '22px 22px', WebkitMaskImage: 'linear-gradient(90deg, transparent, #000 65%)', maskImage: 'linear-gradient(90deg, transparent, #000 65%)' }} />
+                  <span className="relative flex-1 min-w-0 p-4 pr-1">
+                    <span className="flex items-center gap-2 mb-2">
+                      <span style={{ color: LED_GREEN, fontFamily: BRICOLAGE, letterSpacing: '0.16em' }} className="text-[10.5px] font-bold uppercase">{isEN ? '3D Shield' : 'Scudo 3D'}</span>
+                      {!premiumUnlocked && <span style={{ background: GOLD_GRADIENT, color: '#0B121A', fontFamily: BRICOLAGE }} className="rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em]">Premium</span>}
+                    </span>
+                    <span className="block text-[19px] font-bold leading-tight" style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }}>{isEN ? 'Your areas to protect' : 'Le tue zone da proteggere'}</span>
+                    <span className="block text-[12.5px] leading-snug mt-1.5" style={{ color: 'rgba(255,255,255,0.68)' }}>{premiumUnlocked && shield ? shieldTopLine() : (isEN ? 'Your body in 3D, built from your past injuries and your data.' : 'Il tuo corpo in 3D, costruito con i tuoi infortuni passati e i tuoi dati.')}</span>
+                    <span className="inline-flex items-center gap-1.5 text-[13px] font-bold mt-3" style={{ color: LED_GREEN }}>{isEN ? 'Open the Shield' : 'Apri lo Scudo'}<ArrowRight size={14} /></span>
+                  </span>
+                  <img src="/shield-preview.webp" alt="" width="112" height="172" loading="lazy" decoding="async" className="relative flex-shrink-0 self-end w-[112px] h-auto" />
+                </button>
 
-                <div data-rv="" className="relative overflow-hidden rounded-[22px] mb-5" style={{ height: 140, border: '1px solid rgba(255,255,255,0.08)' }}>
-                  <img src="/photos/prevenzione.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
-                  <span aria-hidden="true" className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(4,10,7,0.85) 0%, rgba(4,10,7,0.1) 70%)' }} />
-                  <p className="absolute left-4 bottom-3 os-cond text-[22px] font-extrabold uppercase leading-none" style={{ color: '#FFFFFF' }}>{isEN ? 'Before it happens' : 'Prima che succeda'}</p>
-                </div>
+                <SectionTitle title={isEN ? 'Train so you don\'t get hurt' : 'Allenati per non farti male'} hint={isEN ? 'The best time to work on an injury is before it happens: nothing needs to hurt.' : 'Il momento migliore per lavorare su un infortunio è prima che succeda: non serve avere nulla che fa male.'} />
 
                 <div id="prev-warmup" data-rv="" className="os-pitch-teal os-floodsweep p-5 mb-7 scroll-mt-4">
                   <PitchArc size={200} />
@@ -9227,6 +9725,7 @@ export default function Offside() {
               </div>
             )}
 
+            <button onClick={() => { navKindRef.current = 'back'; setScreen('cover'); }} style={{ color: colors.mutedInk }} className="os-focus text-xs underline hover:opacity-70 mt-6 block mx-auto">{isEN ? 'Back to cover' : 'Torna alla copertina'}</button>
           </>
         )}
 
@@ -9296,6 +9795,15 @@ export default function Offside() {
                   </div>
                   <div className="relative px-4 pt-2 pb-4">
                     <p style={{ fontFamily: BEBAS, color: colors.premiumGold, letterSpacing: '0.12em' }} className="text-[16px] leading-none mb-3 px-1">{isEN ? 'What you unlock' : 'Cosa sblocchi'}</p>
+                    <button type="button" onClick={() => openShield('premium')} data-rv="pop" className="os-focus os-press [--press:0.985] relative w-full overflow-hidden rounded-2xl mb-2 text-left flex items-stretch" style={{ background: 'radial-gradient(120% 120% at 100% 0%, rgba(125,255,168,0.16), rgba(0,0,0,0) 60%), rgba(0,0,0,0.34)', border: '1px solid rgba(245,196,81,0.3)' }}>
+                      <span className="flex-1 min-w-0 p-3.5 pr-1">
+                        <span style={{ background: colors.premiumGold, color: '#0B121A', fontFamily: BRICOLAGE }} className="inline-block rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.14em] mb-2">{isEN ? 'New' : 'Novità'}</span>
+                        <span style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }} className="block text-[15px] font-bold leading-snug">{isEN ? '3D Shield' : 'Scudo 3D'}</span>
+                        <span style={{ color: '#B8C4CE' }} className="block text-[11.5px] leading-snug mt-1">{isEN ? 'Your body in 3D with the areas to protect, based on your past injuries, and what to watch out for after each one' : 'Il tuo corpo in 3D con le zone da proteggere, in base ai tuoi infortuni passati, e a cosa stare attento dopo ognuno'}</span>
+                        <span style={{ color: colors.premiumGold }} className="inline-flex items-center gap-1 text-[12px] font-bold mt-2">{isEN ? 'Take a look' : 'Dai un\'occhiata'}<ArrowRight size={13} /></span>
+                      </span>
+                      <img src="/shield-preview.webp" alt="" width="100" height="153" loading="lazy" decoding="async" className="flex-shrink-0 self-end w-[100px] h-auto" />
+                    </button>
                     <div className="grid grid-cols-2 gap-2">
                       {[
                         { icon: Lock, title: isEN ? 'Phase 3 of every injury' : 'Fase 3 di ogni infortunio', text: isEN ? 'The exercises of the final phase, the one that gets you back on the pitch' : 'Gli esercizi dell\'ultima fase, quella che ti riporta in campo' },
@@ -9385,6 +9893,25 @@ export default function Offside() {
               </>
             ) : (
               <>
+                <button type="button" onClick={() => openShield('premium')} data-rv="" className="os-focus os-press [--press:0.985] relative w-full overflow-hidden rounded-[26px] mb-3 text-left flex items-stretch" style={{ background: 'radial-gradient(120% 120% at 100% 0%, rgba(125,255,168,0.18), rgba(0,0,0,0) 60%), #07110C', border: '1px solid rgba(125,255,168,0.22)' }}>
+                  <span className="flex-1 min-w-0 p-4 pr-1">
+                    <span style={{ color: LED_GREEN, fontFamily: BRICOLAGE, letterSpacing: '0.16em' }} className="block text-[10.5px] font-bold uppercase">{isEN ? '3D Shield' : 'Scudo 3D'}</span>
+                    <span style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }} className="block text-[17px] font-bold leading-snug mt-1">{shield ? shieldTopLine() : (isEN ? 'Your areas to protect' : 'Le tue zone da proteggere')}</span>
+                    <span style={{ color: '#B8C4CE' }} className="block text-[12.5px] leading-snug mt-1">{isEN ? 'Your body, the areas to protect and what to watch out for after your injuries.' : 'Il tuo corpo, le zone da proteggere e a cosa stare attento dopo i tuoi infortuni.'}</span>
+                    <span style={{ color: LED_GREEN }} className="inline-flex items-center gap-1.5 text-[13px] font-bold mt-2.5">{isEN ? 'Open' : 'Apri'}<ArrowRight size={14} /></span>
+                  </span>
+                  <img src="/shield-preview.webp" alt="" width="104" height="160" loading="lazy" decoding="async" className="flex-shrink-0 self-end w-[104px] h-auto" />
+                </button>
+                {IS_NATIVE && (
+                  <button type="button" onClick={openAbout} className="os-focus os-panel-flat w-full flex items-center gap-3 px-4 py-3 mb-5 text-left hover:bg-white/5">
+                    <IdentificationCard size={19} color={colors.premiumGold} />
+                    <span className="flex-1 min-w-0">
+                      <span style={{ color: colors.ink, fontFamily: BRICOLAGE }} className="block text-[14px] font-bold">{isEN ? 'Your subscriber profile' : 'Il tuo profilo abbonato'}</span>
+                      <span style={{ color: colors.mutedInk }} className="block text-[12px] mt-0.5">{customerProfile && customerProfile.sentAt ? (isEN ? 'Sent · tap to change or delete it' : 'Inviato · tocca per cambiarlo o cancellarlo') : (isEN ? 'Optional · tell us who you are' : 'Facoltativo · dicci chi sei')}</span>
+                    </span>
+                    <ChevronRight size={16} color={colors.mutedInk} />
+                  </button>
+                )}
                 {(() => {
                   const roleRegion = injury ? regionOfInjury(selectedInjury, injuriesData) : selectedRegion;
                   const rr = roleRegion && playerPosition ? regionRoleExercises[roleRegion]?.[playerPosition] : null;
@@ -9989,6 +10516,8 @@ export default function Offside() {
           </div>
         )}
 
+        {screen === 'shield' && renderShield()}
+
         {screen === 'profile' && (() => {
           const chip = (on) => ({ background: on ? 'rgba(125,255,168,0.16)' : 'rgba(255,255,255,0.04)', color: on ? LED_GREEN : colors.ink, border: `1px solid ${on ? LED_GREEN + '88' : 'rgba(255,255,255,0.1)'}`, boxShadow: on ? `0 0 14px -6px ${LED_GREEN}` : 'none' });
           const inputStyle = { backgroundColor: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.12)', color: colors.ink };
@@ -10375,9 +10904,7 @@ export default function Offside() {
           return (
           <div>
             <FlowSteps current={1} isEN={isEN} onStep={() => setScreen('regions')} />
-            <div data-rv="" className="os-pitch os-floodsweep relative overflow-hidden p-4 mb-3 flex items-center gap-4">
-              {ZONE_PHOTO[selectedRegion] && <img src={ZONE_PHOTO[selectedRegion]} alt="" aria-hidden="true" decoding="async" className="absolute inset-0 w-full h-full object-cover pointer-events-none" style={{ opacity: 0.75 }} />}
-              {ZONE_PHOTO[selectedRegion] && <span aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(90deg, rgba(4,10,7,0.9) 0%, rgba(4,10,7,0.55) 55%, rgba(4,10,7,0.35) 100%)' }} />}
+            <div data-rv="" className="os-pitch os-floodsweep p-4 mb-3 flex items-center gap-4">
               <PitchArc size={190} />
               <div className="os-well relative flex-shrink-0 px-3.5 py-2.5">
                 <span className="os-vt-region block"><RegionFigure region={selectedRegion} height={124} /></span>
@@ -10720,7 +11247,8 @@ export default function Offside() {
                   </div>
                 </div>
 
-                <div className="mb-4">{renderSafetyRow(selectedInjury)}</div>
+                <div className="mb-4">{renderRedFlagsBar()}</div>
+                <div className="mb-4 -mt-1.5">{renderSourcesBar(selectedInjury)}</div>
 
                 <div className="os-seg-sticky -mx-5 sm:-mx-8 px-5 sm:px-8 pt-2 pb-3 mb-3" style={{ background: 'linear-gradient(180deg, rgba(4,10,7,0.92) 0%, rgba(4,10,7,0.92) 72%, rgba(4,10,7,0) 100%)' }}>
                   <Segmented
@@ -10761,18 +11289,6 @@ export default function Offside() {
                         </h2>
                         <p style={{ color: colors.mutedInk }} className="text-[12.5px] mt-0.5 mb-3.5">{isEN ? 'Before you start, log how you feel. The light tells you how to train today.' : 'Prima di iniziare, segna come stai. Il semaforo ti dice come allenarti oggi.'}</p>
                         <PainCheck entry={todayEntry} onPain={setTodayPain} onFlag={toggleTodayFlag} isEN={isEN} />
-                        <div className="mt-4">
-                        <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Feeling' : 'Come va'}</p>
-                        <Segmented items={feelingOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.feeling || null} onChange={setTodayFeeling} role="radiogroup" ariaLabel={isEN ? 'Feeling' : 'Come va'} size="sm" className={`mb-3 ${todayEntry.feeling ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={todayEntry.feeling === 'male' ? colors.red : todayEntry.feeling === 'cosi' ? colors.orange : LED_GREEN} />
-                        <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Stiffness' : 'Rigidità'}</p>
-                        <Segmented items={stiffnessOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.stiffness || null} onChange={setTodayStiffness} role="radiogroup" ariaLabel={isEN ? 'Stiffness' : 'Rigidità'} size="sm" className={`mb-3 ${todayEntry.stiffness ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={colors.orange} />
-
-                        {todayEntry.feeling === 'male' && (
-                          <p style={{ color: '#FFD0CB' }} className="text-[12px] mb-3 leading-relaxed os-fadein">
-                            {isEN ? 'Take it easy today — review the warning signs above if the pain feels different than usual.' : 'Vacci piano oggi — rivedi i segnali d\'allarme in alto se il dolore ti sembra diverso dal solito.'}
-                          </p>
-                        )}
-                        </div>
                         <LightCard light={todayLight} isEN={isEN} onSources={() => openSources('g:pain')} />
                         {todayLight && premiumUnlocked && <PlanCounts counts={planCounts(todayLight, phase.exercises)} isEN={isEN} />}
                         {todayLight && !premiumUnlocked && (
@@ -10787,11 +11303,11 @@ export default function Offside() {
                         )}
                       </div>
                     )}
-                    <div data-rv="" id="sez-oggi" className="os-panel p-4 mb-7 scroll-mt-4" style={{ borderColor: completedCount === phase.exercises.length && phase.exercises.length > 0 ? `${LED_GREEN}66` : undefined }}>
+                    <div data-rv="" className="os-panel p-4 mb-4" style={{ borderColor: completedCount === phase.exercises.length && phase.exercises.length > 0 ? `${LED_GREEN}66` : undefined }}>
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div className="min-w-0">
                           <h2 style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.015em' }} className="text-[20px] font-bold leading-tight">{isEN ? "Today's session" : 'Allenamento di oggi'}</h2>
-                          <p style={{ color: colors.mutedInk }} className="flex flex-wrap items-center gap-x-2 text-[12.5px] mt-0.5"><span>{currentDate ? `${isEN ? 'Day' : 'Giorno'} ${dayCount} · ` : ''}{isEN ? `Phase ${activePhase + 1} · ${phase.exercises.length} exercises` : `Fase ${activePhase + 1} · ${phase.exercises.length} esercizi`}</span>{streak.count > 0 && <span style={{ color: '#FFD9A0' }} className="inline-flex items-center gap-1 font-bold"><Flame size={13} weight="fill" />{isEN ? `${streak.count} in a row` : `${streak.count} di fila`}</span>}</p>
+                          <p style={{ color: colors.mutedInk }} className="text-[12.5px] mt-0.5">{isEN ? `Phase ${activePhase + 1} · ${phase.exercises.length} exercises` : `Fase ${activePhase + 1} · ${phase.exercises.length} esercizi`}</p>
                         </div>
                         <span style={{ fontFamily: BEBAS, color: completedCount ? LED_GREEN : colors.mutedInk, textShadow: completedCount ? `0 0 12px ${LED_GREEN}77` : 'none' }} className="text-[34px] leading-none os-tabular flex-shrink-0"><CountUp value={completedCount} />/{phase.exercises.length}</span>
                       </div>
@@ -10805,47 +11321,62 @@ export default function Offside() {
                         <span className="os-sheen" aria-hidden="true" />
                       </button>
                       <p style={{ color: colors.mutedInk }} className="text-[11.5px] text-center mt-2.5">{isEN ? 'Adjust them to how your body responds, don\'t push through sharp pain.' : 'Adattali a come risponde il tuo corpo, non forzare sul dolore acuto.'}</p>
-                      <div className="mt-4 pt-4" style={{ borderTop: `1px solid ${colors.hairline}` }}>
-                        {!currentDate ? (
-                          <button onClick={() => setEditingSetup(true)} className="os-focus w-full flex items-center justify-between gap-2 rounded-lg">
+                    </div>
+
+                    <div data-rv="" id="sez-oggi" className="os-panel p-4 mb-7 scroll-mt-4" style={todayEntry.done ? { background: 'linear-gradient(180deg, rgba(52,201,122,0.2), rgba(52,201,122,0.05))', borderColor: `${LED_GREEN}66` } : undefined}>
+                      {!currentDate ? (
+                        <button onClick={() => setEditingSetup(true)} className="os-focus w-full flex items-center justify-between gap-2 rounded-lg">
                           <span style={{ color: LED_GREEN }} className="text-sm font-semibold text-left">{isEN ? 'Add a date to start tracking daily sessions' : 'Aggiungi una data per iniziare a tracciare le sessioni'}</span>
                           <ChevronRight size={16} color={LED_GREEN} />
                         </button>
-                        ) : (
-                          <>
-                            {streak.graceUsed && (
-                              <p style={{ color: colors.mutedInk }} className="flex items-start gap-1.5 text-[11.5px] mb-3 -mt-1"><Snowflake size={12} className="mt-0.5 flex-shrink-0" color={LED_TEAL} />{isEN ? 'One missed day doesn\'t break your streak: you picked up where you left off.' : 'Un giorno saltato non rompe la serie: hai ripreso da dove avevi lasciato.'}</p>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-between mb-1">
+                            <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[15px] font-bold">{isEN ? 'Day' : 'Giorno'} {dayCount} · {todayLabelCap}</span>
+                            {streak.count > 0 && (
+                              <span style={{ fontFamily: BEBAS, color: '#FFD9A0', textShadow: '0 0 10px rgba(255,217,160,0.5)' }} className="flex items-center gap-1 text-[20px] leading-none os-tabular">
+                                <Flame size={16} weight="fill" />{streak.count}
+                              </span>
                             )}
-                            <button
-                              onClick={toggleToday}
-                              aria-pressed={!!todayEntry.done}
-                              className={`os-focus os-btn w-full py-3.5 text-[13px] uppercase tracking-wide ${todayEntry.done ? 'os-btn-dark' : 'os-btn-ghost'}`}
-                              style={todayEntry.done ? { color: LED_GREEN, borderColor: `${LED_GREEN}66` } : { borderColor: `${LED_GREEN}55`, color: LED_GREEN }}
-                            >
-                              {todayEntry.done ? <CheckCircle2 size={18} weight="fill" className="os-check-pop" /> : <Circle size={18} />}
-                              {todayEntry.done ? (isEN ? 'Today\'s session completed' : 'Sessione di oggi completata') : (isEN ? 'Mark today\'s session as done' : 'Segna sessione di oggi come fatta')}
-                            </button>
-                            <button
-                              onClick={() => { trackEvent('calendar_reminders_downloaded'); downloadRecoveryReminders(isEN); }}
-                              style={{ color: colors.mutedInk }}
-                              className="os-focus w-full flex items-center justify-center gap-1.5 pt-3 text-[11.5px] font-medium hover:text-white transition-colors"
-                            >
-                              <CalendarPlus size={13} />{isEN ? 'Add daily reminders to your calendar' : 'Aggiungi promemoria giornalieri al calendario'}
-                            </button>
-                          </>
-                        )}
-                      </div>
+                          </div>
+                          <p style={{ color: colors.mutedInk }} className="text-[12px] mb-3">{isEN ? 'Log how you feel, then tick the session to keep your streak alive.' : 'Segna come ti senti, poi spunta la sessione: tiene viva la serie.'}</p>
+                          {streak.graceUsed && (
+                            <p style={{ color: colors.mutedInk }} className="flex items-start gap-1.5 text-[11.5px] mb-3 -mt-1"><Snowflake size={12} className="mt-0.5 flex-shrink-0" color={LED_TEAL} />{isEN ? 'One missed day doesn\'t break your streak: you picked up where you left off.' : 'Un giorno saltato non rompe la serie: hai ripreso da dove avevi lasciato.'}</p>
+                          )}
+                          <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Feeling' : 'Come va'}</p>
+                          <Segmented items={feelingOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.feeling || null} onChange={setTodayFeeling} role="radiogroup" ariaLabel={isEN ? 'Feeling' : 'Come va'} size="sm" className={`mb-3 ${todayEntry.feeling ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={todayEntry.feeling === 'male' ? colors.red : todayEntry.feeling === 'cosi' ? colors.orange : LED_GREEN} />
+                          <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Stiffness' : 'Rigidità'}</p>
+                          <Segmented items={stiffnessOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.stiffness || null} onChange={setTodayStiffness} role="radiogroup" ariaLabel={isEN ? 'Stiffness' : 'Rigidità'} size="sm" className={`mb-3 ${todayEntry.stiffness ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={colors.orange} />
+
+                          {todayEntry.feeling === 'male' && (
+                            <p style={{ color: '#FFD0CB' }} className="text-[12px] mb-3 leading-relaxed os-fadein">
+                              {isEN ? 'Take it easy today — review the warning signs above if the pain feels different than usual.' : 'Vacci piano oggi — rivedi i segnali d\'allarme in alto se il dolore ti sembra diverso dal solito.'}
+                            </p>
+                          )}
+
+                          <button
+                            onClick={toggleToday}
+                            aria-pressed={!!todayEntry.done}
+                            className={`os-focus os-btn w-full py-3.5 text-[13px] uppercase tracking-wide ${todayEntry.done ? 'os-btn-dark' : 'os-btn-ghost'}`}
+                            style={todayEntry.done ? { color: LED_GREEN, borderColor: `${LED_GREEN}66` } : { borderColor: `${LED_GREEN}55`, color: LED_GREEN }}
+                          >
+                            {todayEntry.done ? <CheckCircle2 size={18} weight="fill" className="os-check-pop" /> : <Circle size={18} />}
+                            {todayEntry.done ? (isEN ? 'Today\'s session completed' : 'Sessione di oggi completata') : (isEN ? 'Mark today\'s session as done' : 'Segna sessione di oggi come fatta')}
+                          </button>
+
+                          <button
+                            onClick={() => { trackEvent('calendar_reminders_downloaded'); downloadRecoveryReminders(isEN); }}
+                            style={{ color: colors.mutedInk }}
+                            className="os-focus w-full flex items-center justify-center gap-1.5 pt-3 text-[11.5px] font-medium hover:text-white transition-colors"
+                          >
+                            <CalendarPlus size={13} />{isEN ? 'Add daily reminders to your calendar' : 'Aggiungi promemoria giornalieri al calendario'}
+                          </button>
+                        </>
+                      )}
                     </div>
 
-                    <button type="button" id="sez-esercizi" onClick={() => setExListOpen((o) => !o)} aria-expanded={exListOpen}
-                      className="os-focus os-press [--press:0.99] w-full flex items-center justify-between gap-3 mb-3 text-left scroll-mt-4">
-                      <span style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.015em' }} className="text-[19px] font-bold leading-tight">{isEN ? 'Exercises for this phase' : 'Gli esercizi di questa fase'}</span>
-                      <span className="flex items-center gap-2 flex-shrink-0">
-                        <span style={{ fontFamily: BEBAS, color: LED_GREEN }} className="text-[18px] leading-none os-tabular">{completedCount}/{phase.exercises.length}</span>
-                        <ChevronDown size={18} color={colors.mutedInk} style={{ transform: exListOpen ? 'rotate(180deg)' : 'none', transition: 'transform 200ms' }} />
-                      </span>
-                    </button>
-                    <div className="space-y-2.5" hidden={!exListOpen}>
+                    <SectionTitle id="sez-esercizi" title={isEN ? 'Exercises for this phase' : 'Gli esercizi di questa fase'} aside={<span style={{ fontFamily: BEBAS, color: LED_GREEN }} className="text-[18px] leading-none os-tabular">{completedCount}/{phase.exercises.length}</span>} />
+                    <div className="space-y-2.5">
                       {phase.exercises.map((ex, i) => {
                         const exKey = `${activePhase}-${i}`;
                         const isVideoOpen = activeVideo === exKey;
@@ -10870,9 +11401,7 @@ export default function Offside() {
                     </div>
                     {completedCount === phase.exercises.length && phase.exercises.length > 0 && (
                       activePhase === injury.phases.length - 1 ? (
-                        <div className="os-pitch relative overflow-hidden p-6 mt-5 os-card-in text-center">
-                          <img src="/photos/traguardo.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover pointer-events-none" style={{ opacity: 0.45 }} />
-                          <span aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ background: 'linear-gradient(180deg, rgba(4,10,7,0.55), rgba(4,10,7,0.9))' }} />
+                        <div className="os-pitch p-6 mt-5 os-card-in text-center">
                           <PitchArc size={220} />
                           <div className="relative">
                             <div style={{ background: 'rgba(0,0,0,0.3)', border: `1.5px solid ${LED_GREEN}`, boxShadow: `0 0 30px -6px ${LED_GREEN}` }} className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-3">
@@ -10925,21 +11454,8 @@ export default function Offside() {
                   </>
                 ))}
 
-                {/* Partner Sidea: «Attrezzatura consigliata» in fondo a Oggi, solo negli infortuni con uno studio sull'attrezzo (dal 6/12) */}
-                {trackerChapter === 'oggi' && isPartnerLive() && SIDEA_BY_INJURY[selectedInjury] && (
-                  <div className="mt-7"><PartnerGearCard keys={SIDEA_BY_INJURY[selectedInjury]} isEN={isEN} injuryKey={selectedInjury} /></div>
-                )}
-
                 {trackerChapter === 'fase' && (
                   <>
-                    <div data-rv="" className="relative overflow-hidden rounded-[22px] mb-5" style={{ height: 156, border: '1px solid rgba(255,255,255,0.08)' }}>
-                      <img src={phasePhoto(activePhase, injury.phases.length)} alt="" aria-hidden="true" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
-                      <span aria-hidden="true" className="absolute inset-0" style={{ background: 'linear-gradient(0deg, rgba(4,10,7,0.94) 0%, rgba(4,10,7,0.2) 72%)' }} />
-                      <div className="absolute left-4 right-4 bottom-3.5">
-                        <p style={{ fontFamily: BRICOLAGE, color: LED_GREEN, letterSpacing: '0.14em' }} className="text-[10.5px] font-bold uppercase">{isEN ? `Phase ${activePhase + 1} of ${injury.phases.length}` : `Fase ${activePhase + 1} di ${injury.phases.length}`}</p>
-                        <p className="os-cond text-[25px] font-extrabold uppercase leading-[1.05] mt-0.5" style={{ color: '#FFFFFF' }}>{phase.name}</p>
-                      </div>
-                    </div>
                     <SectionTitle id="sez-fase" title={isEN ? 'Where you are in recovery' : 'Dove sei nel recupero'} hint={isEN ? 'Each phase has its goal: move on when you meet the criteria.' : 'Ogni fase ha il suo obiettivo: passa alla successiva quando superi i criteri.'} />
                     <div data-rv="" className="grid gap-2 mb-5" style={{ gridTemplateColumns: `repeat(${injury.phases.length}, minmax(0, 1fr))` }}>
                       {injury.phases.map((p, i) => {
@@ -11292,6 +11808,63 @@ export default function Offside() {
       </Sheet>
 
       {sourcesSheet}
+
+      <Sheet
+        open={!!historyAdd}
+        onClose={() => setHistoryAdd(null)}
+        title={isEN ? 'Add a past injury' : 'Aggiungi un infortunio passato'}
+        subtitle={isEN ? 'Old ones count too' : 'Contano anche quelli vecchi'}
+        icon={HistoryIcon}
+        tone="teal"
+        isEN={isEN}
+        footer={(
+          <button type="button" onClick={commitHistoryAdd} disabled={!(historyAdd && historyAdd.key && historyAdd.when)} className="os-focus os-btn os-btn-teal w-full py-3.5 text-[14px] uppercase tracking-wide disabled:opacity-40">
+            <Check size={16} />{isEN ? 'Save to history' : 'Salva nello storico'}
+          </button>
+        )}
+      >
+        {renderHistoryAdd()}
+      </Sheet>
+
+      <Sheet
+        open={kitOpen}
+        onClose={() => setKitOpen(false)}
+        title={isEN ? 'Your kit' : 'La tua maglia'}
+        subtitle={isEN ? 'Number, flag and colours of your 3D body' : 'Numero, bandiera e colori del tuo corpo in 3D'}
+        icon={TShirt}
+        isEN={isEN}
+        footer={(
+          <button type="button" onClick={() => setKitOpen(false)} className="os-focus os-btn os-btn-primary w-full py-3.5 text-[14px] uppercase tracking-wide">
+            <Check size={16} />{isEN ? 'Done' : 'Fatto'}
+          </button>
+        )}
+      >
+        {renderKitSheet()}
+      </Sheet>
+
+      {IS_NATIVE && (
+        <Sheet
+          open={aboutOpen}
+          onClose={closeAbout}
+          title={isEN ? 'Welcome to Premium' : 'Benvenuto in Premium'}
+          subtitle={isEN ? 'Tell us who you are · optional' : 'Dicci chi sei · facoltativo'}
+          icon={IdentificationCard}
+          tone="gold"
+          isEN={isEN}
+          footer={(
+            <div>
+              <GoldButton full onClick={() => sendAbout(false)}>
+                <span>{aboutStatus === 'sending' ? '...' : aboutStatus === 'sent' ? (isEN ? 'Thank you!' : 'Grazie!') : (isEN ? 'Send' : 'Invia')}</span>
+              </GoldButton>
+              <button type="button" onClick={closeAbout} className="os-focus w-full text-center text-[13px] font-semibold py-2.5 mt-1" style={{ color: colors.mutedInk }}>
+                {customerProfile && customerProfile.sentAt ? (isEN ? 'Close' : 'Chiudi') : (isEN ? 'Skip' : 'Salta')}
+              </button>
+            </div>
+          )}
+        >
+          {renderAbout()}
+        </Sheet>
+      )}
 
       <Sheet
         open={warmupOpen && screen === 'regions'}
