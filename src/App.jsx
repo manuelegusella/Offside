@@ -1569,19 +1569,19 @@ const swellingOptionsIT = [{ key: 'si', label: 'Sì' }, { key: 'no', label: 'No'
 // Barra in basso: la "panchina" che galleggia sopra il campo. L'indicatore acceso scorre
 // sotto la sezione attiva come una striscia LED a bordo campo.
 // ---------------------------------------------------------------------------------------
-function BottomNav({ screen, isEN, onNavigate }) {
+function BottomNav({ screen, regionsTab, isEN, onNavigate }) {
+  // Due sole schede: cosa fare da sani (Prevenzione) e da infortunati (Infortunio). Premium sta in alto (badge PRO).
   const items = [
-    { key: 'regions', label: isEN ? 'Home' : 'Home', icon: Compass, screens: ['regions', 'triage', 'triageResults', 'injuries', 'firstaid', 'shield'] },
-    { key: 'tracker', label: isEN ? 'Recovery' : 'Percorso', icon: Activity, screens: ['tracker'] },
-    { key: 'premium', label: 'Premium', icon: Trophy, screens: ['premium'] },
+    { key: 'prevention', label: isEN ? 'Prevention' : 'Prevenzione', icon: ShieldCheck, on: (screen === 'regions' && regionsTab === 'prevention') || ['shield', 'movementScreen'].includes(screen) },
+    { key: 'injury', label: isEN ? 'Injury' : 'Infortunio', icon: Bandage, on: (screen === 'regions' && regionsTab !== 'prevention') || ['tracker', 'triage', 'triageResults', 'injuries', 'firstaid'].includes(screen) },
   ];
-  const activeIdx = items.findIndex((it) => it.screens.includes(screen));
+  const activeIdx = items.findIndex((it) => it.on);
   return (
     <nav aria-label={isEN ? 'Main navigation' : 'Navigazione principale'} className="os-nav fixed bottom-0 left-0 right-0 z-30 pointer-events-none" style={{ paddingBottom: 'calc(10px + env(safe-area-inset-bottom, 0px))' }}>
       <div className="os-nav-bar pointer-events-auto relative mx-auto max-w-[536px]" style={{ '--n': items.length, '--i': Math.max(activeIdx, 0) }}>
         {activeIdx >= 0 && <span className="os-nav-ind" aria-hidden="true" />}
         {items.map((item) => {
-          const isActive = item.screens.includes(screen);
+          const isActive = item.on;
           const Icon = item.icon;
           return (
             <button key={item.key} type="button" onClick={() => { haptic(8); onNavigate(item.key); }} className="os-focus os-nav-btn rounded-2xl" aria-current={isActive ? 'page' : undefined}>
@@ -2057,7 +2057,7 @@ const DRILL_TONES = {
 // a sinistra (si accende quando è fatto), nome in chiaro, dosaggio sul "tabellone" LED, spunta
 // tonda a destra e il "Come si fa" che si apre sotto. Senza onToggle (tecnica) non c'è la
 // spunta; con onPlay compare "Guida", che apre l'esercizio nella sessione guidata.
-function DrillCard({ index, ex, catLabel, done = false, onToggle, helpOpen = false, onToggleHelp, isEN, tone = 'green', dark = false, onPlay, mode = 'ok', levels }) {
+function DrillCard({ index, ex, catLabel, done = false, onToggle, helpOpen = false, onToggleHelp, isEN, tone = 'green', dark = false, onPlay, mode = 'ok', levels, row = false }) {
   const t = DRILL_TONES[tone] || DRILL_TONES.green;
   const { main, dose, note } = splitDose(ex.text);
   const CatIcon = catIcons[ex.cat] || Circle;
@@ -2070,8 +2070,8 @@ function DrillCard({ index, ex, catLabel, done = false, onToggle, helpOpen = fal
   };
   return (
     <div
-      className="relative overflow-hidden rounded-[20px]"
-      style={{
+      className={`relative overflow-hidden ${row ? '' : 'rounded-[20px]'}`}
+      style={row ? { background: done ? `linear-gradient(180deg, ${t.tint}, rgba(255,255,255,0))` : 'transparent', transition: 'background 300ms ease' } : {
         background: done ? `linear-gradient(180deg, ${t.tint}, rgba(255,255,255,0.015))` : (dark ? 'rgba(255,255,255,0.05)' : 'linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018))'),
         border: `1px solid ${done ? t.main + '59' : 'rgba(255,255,255,0.08)'}`,
         transition: 'background 300ms ease, border-color 300ms ease',
@@ -2735,22 +2735,30 @@ const Shield3D = React.lazy(() => import('./Shield3D.jsx'));
 // Dimostrazioni 3D degli esercizi (three.js e pose arrivano solo quando se ne apre una)
 const ExerciseDemo = React.lazy(() => import('./ExerciseDemo.jsx'));
 const DEMO_H = 340;
+const FREE_DEMOS = 3;   // dimostrazioni 3D gratis in ogni sessione
 const demoPoster = (id) => `${import.meta.env.BASE_URL || '/'}demos/${id}.webp`;
 // locandina ferma: mentre arriva il 3D, oppure con il lucchetto per chi non ha Premium
 function DemoPoster({ id, isEN, locked = false, onUpgrade }) {
+  // Bloccata: una riga sottile con la miniatura, non un riquadro grande sfocato (meno "muro di lucchetti").
+  if (locked) {
+    return (
+      <button type="button" onClick={onUpgrade} className="os-focus os-press [--press:0.985] w-full flex items-center gap-3 rounded-2xl p-2.5 pr-3.5 text-left" style={{ background: 'rgba(245,196,81,0.06)', border: '1px solid rgba(245,196,81,0.26)' }}>
+        <span className="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0" style={{ background: '#0b130f' }}>
+          <img src={demoPoster(id)} alt="" aria-hidden="true" className="w-full h-full object-cover" style={{ filter: 'blur(1.5px) brightness(0.5)' }} />
+          <span className="absolute inset-0 grid place-items-center"><Lock size={15} weight="fill" color="#F5C451" /></span>
+        </span>
+        <span className="flex-1 min-w-0">
+          <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="block text-[14px] font-bold leading-snug">{isEN ? 'See how it\'s done, in 3D' : 'Guarda come si fa, in 3D'}</span>
+          <span style={{ color: colors.mutedInk }} className="block text-[12px] leading-snug mt-0.5">{isEN ? 'With Premium, the demo of every exercise' : 'Con Premium, la dimostrazione di ogni esercizio'}</span>
+        </span>
+        <span style={{ color: colors.premiumGold, fontFamily: BRICOLAGE }} className="text-[10px] font-bold uppercase tracking-[0.12em] flex-shrink-0">Premium</span>
+      </button>
+    );
+  }
   return (
     <div className="relative overflow-hidden rounded-[20px]" style={{ height: DEMO_H, background: '#0b130f', border: `1px solid ${LED_GREEN}24` }}>
-      <img src={demoPoster(id)} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover" style={locked ? { filter: 'blur(2px) brightness(0.42)', transform: 'scale(1.03)' } : { opacity: 0.9 }} />
-      {locked ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-          <span className="w-11 h-11 rounded-full grid place-items-center" style={{ background: 'rgba(245,196,81,0.14)', border: '1px solid rgba(245,196,81,0.4)', color: '#F5C451' }}><Lock size={18} weight="fill" /></span>
-          <p style={{ fontFamily: BRICOLAGE, color: '#FFFFFF', letterSpacing: '-0.01em' }} className="text-[18px] font-bold leading-tight mt-3">{isEN ? 'See how it\'s done, in 3D' : 'Guarda come si fa, in 3D'}</p>
-          <p style={{ color: colors.mutedInk }} className="text-[13px] leading-snug mt-1.5 max-w-[290px]">{isEN ? 'With Premium you see every 3D demo: the right movement, the muscles at work and a tip for each phase.' : 'Con Premium vedi tutte le dimostrazioni 3D: il movimento giusto, i muscoli che lavorano e un consiglio per ogni fase.'}</p>
-          <div className="mt-4"><GoldButton onClick={onUpgrade}><Lock size={13} weight="fill" />{isEN ? 'Unlock with Premium' : 'Sblocca con Premium'}</GoldButton></div>
-        </div>
-      ) : (
-        <p role="status" style={{ color: 'rgba(234,255,242,0.7)' }} className="absolute inset-x-0 bottom-4 text-center text-[12.5px]">{isEN ? 'Loading the demo…' : 'Carico la dimostrazione…'}</p>
-      )}
+      <img src={demoPoster(id)} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover" style={{ opacity: 0.9 }} />
+      <p role="status" style={{ color: 'rgba(234,255,242,0.7)' }} className="absolute inset-x-0 bottom-4 text-center text-[12.5px]">{isEN ? 'Loading the demo…' : 'Carico la dimostrazione…'}</p>
     </div>
   );
 }
@@ -4825,7 +4833,9 @@ function GuidedSession({ open, title, tone = 'green', exercises = [], doneFlags 
   const CatIcon = ex ? (catIcons[ex.cat] || Circle) : Circle;
   // dimostrazione 3D: con Premium sempre, senza Premium solo la prima della sessione (anteprima)
   const demoInfo = ex && demo3d ? demoFor(ex) : null;
-  const demoOk = !!demoInfo && (demo3d.premium || idx === exercises.findIndex((e) => demoFor(e)));
+  // Senza Premium: le prime FREE_DEMOS dimostrazioni della sessione, così la funzione si prova davvero.
+  const freeDemoIdx = demo3d && !demo3d.premium ? exercises.reduce((a, e, i) => (a.length < FREE_DEMOS && demoFor(e) ? [...a, i] : a), []) : [];
+  const demoOk = !!demoInfo && (demo3d.premium || freeDemoIdx.includes(idx));
 
   return (
     <div ref={rootRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="os-session outline-none" data-tone={tone} data-leaving={leaving ? 'true' : 'false'}>
@@ -4871,7 +4881,7 @@ function GuidedSession({ open, title, tone = 'green', exercises = [], doneFlags 
                       </React.Suspense>
                     </LocalBoundary>
                   ) : <DemoPoster id={demoInfo.id} isEN={isEN} locked onUpgrade={demo3d.onUpgrade} />}
-                  {demoOk && !demo3d.premium && <p style={{ color: colors.mutedInk }} className="text-[11.5px] leading-snug mt-2 text-center">{isEN ? 'Free preview: with Premium you see every 3D demo.' : 'Anteprima gratuita: con Premium vedi tutte le dimostrazioni 3D.'}</p>}
+                  {demoOk && !demo3d.premium && idx === freeDemoIdx[0] && <p style={{ color: colors.mutedInk }} className="text-[11.5px] leading-snug mt-2 text-center">{isEN ? 'Free preview: 3 demos per session, all of them with Premium.' : 'Anteprima gratuita: 3 dimostrazioni per sessione, con Premium tutte.'}</p>}
                 </div>
               )}
               <p style={{ fontFamily: BRICOLAGE, color: colors.mutedInk, letterSpacing: '0.1em' }} className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase mt-6 mb-2"><BookOpen size={13} />{isEN ? 'How to do it' : 'Come si fa'}</p>
@@ -5018,7 +5028,7 @@ export default function Offside() {
   const [deletingKey, setDeletingKey] = useState(null);
   const [playerPosition, setPlayerPosition] = useState(null);
   const [activeVideo, setActiveVideo] = useState(null);
-  const [regionsTab, setRegionsTab] = useState('injury');
+  const [regionsTab, setRegionsTab] = useState('prevention');
   const [premiumTab, setPremiumTab] = useState('individual'); // 'individual' | 'team'
   const [expandedPrevention, setExpandedPrevention] = useState(null);
   const [preventionProgress, setPreventionProgress] = useState({});
@@ -5035,6 +5045,9 @@ export default function Offside() {
   const [historyDel, setHistoryDel] = useState(null);
   const [kitOpen, setKitOpen] = useState(false);
   const [demoSheet, setDemoSheet] = useState(null);   // esercizio del giorno in 3D (Home)
+  const [shieldTab, setShieldTab] = useState('zones');   // Scudo: 'zones' (mappa e sessione) | 'history' (storico e rischi)
+  const [shieldHowOpen, setShieldHowOpen] = useState(false);
+  const startResumeRef = useRef(null);   // all'apertura: percorso da riaprire per chi è infortunato
   // Da computer il foglio della dimostrazione si chiude anche con Esc, come la X.
   useEffect(() => {
     if (!demoSheet) return undefined;
@@ -5215,7 +5228,12 @@ export default function Offside() {
             setDisclaimerAccepted(true);
             // Chi torna va dritto alla sua Home. Solo se nessun link (es. un invito) ha già
             // portato l'app su un'altra schermata.
-            if (loaded.onboardingProfileDone) setScreen((s) => (s === 'cover' ? 'regions' : s));
+            if (loaded.onboardingProfileDone) {
+              const live = Object.keys(loaded.injuryDates || {}).filter((k) => loaded.injuryDates[k] && injuriesData[k]);
+              setRegionsTab(live.length ? 'injury' : 'prevention');
+              if (live.length) startResumeRef.current = live.includes(loaded.selectedInjury) ? loaded.selectedInjury : live[0];
+              setScreen((s) => (s === 'cover' ? 'regions' : s));
+            }
           }
         }
       } catch (err) {} finally {
@@ -5511,7 +5529,7 @@ export default function Offside() {
 
   const goBack = () => {
     navKindRef.current = 'back';
-    if (screen === 'tracker') setScreen(selectedRegion ? 'injuries' : 'regions');
+    if (screen === 'tracker') { setRegionsTab('injury'); setScreen(selectedRegion ? 'injuries' : 'regions'); }
     else if (screen === 'injuries') { setScreen('regions', () => { setSelectedRegion(null); setTriageTag(null); }); }
     else if (screen === 'triage') setScreen('regions');
     else if (screen === 'triageResults') setScreen('triage');
@@ -5550,6 +5568,12 @@ export default function Offside() {
     // squadra, lingua, onboarding e check-in a chiunque apriva un percorso e poi chiudeva l'app.
     persist(snapshot({ selectedInjury: key, activePhase: suggested }));
   };
+  // Chi apre l'app con un infortunio in corso trova subito il suo percorso (la scheda Infortunio).
+  useEffect(() => {
+    if (loading || !startResumeRef.current || screen !== 'regions') return;
+    const k = startResumeRef.current; startResumeRef.current = null;
+    if (injuriesData[k] && injuryDates[k]) resumeInjury(k);
+  }, [loading, screen]);
   
   const startTriage = () => { setTriageAnswers({ mechanism: null, pop: null, weight: null, swelling: null }); setTriageRegion(null); setTriageTag(null); setTriageCandidateIndex(0); setTriageQ(0); setScreen('triage'); };
   const handleScenario = (scenario) => { setTriageTag(scenario.tag); openRegion(scenario.region); };
@@ -6998,12 +7022,12 @@ export default function Offside() {
 
   const handleBottomNav = (key) => {
     navKindRef.current = 'tab';
-    if (key === 'regions') { setScreen('regions'); }
-    else if (key === 'tracker') {
-      // Senza percorsi attivi: il percorso da avviare (se c'è) oppure una schermata che spiega
-      // da dove partire, invece di rimandare in silenzio alla Home.
-      if (activeInjuryKeys.length > 0) resumeInjury(activeInjuryKeys[0]);
-      else setScreen('tracker');
+    if (key === 'prevention') { setRegionsTab('prevention'); setScreen('regions'); }
+    else if (key === 'injury') {
+      // Infortunio: con un percorso in corso si apre quello (la "Home" di chi è infortunato),
+      // altrimenti la ricerca dell'infortunio.
+      if (activeInjuryKeys.length > 0) resumeInjury(activeInjuryKeys.includes(selectedInjury) ? selectedInjury : activeInjuryKeys[0]);
+      else { setRegionsTab('injury'); setScreen('regions'); }
     }
     else if (key === 'physios') { setScreen('physios'); }
     else if (key === 'premium') { setScreen('premium'); }
@@ -7187,7 +7211,7 @@ export default function Offside() {
       : (isEN ? `${PREMIUM_PRICE.en}/month` : `${PREMIUM_PRICE.it}/mese`);
   })();
 
-  const screenTitle = screen === 'regions' ? (regionsTab === 'prevention' ? (isEN ? 'Prevention' : 'Prevenzione') : (isEN ? 'Today' : 'Oggi')) : screen === 'triage' ? (isEN ? 'Not sure what it is?' : 'Non sai cosa hai?') : screen === 'triageResults' ? (isEN ? 'Possible matches' : 'Possibili corrispondenze') : screen === 'firstaid' ? (isEN ? 'First aid' : 'Primi soccorsi') : screen === 'premium' ? 'Premium' : screen === 'shield' ? (isEN ? 'Shield' : 'Scudo') : screen === 'profile' ? (isEN ? 'Your profile' : 'Il tuo profilo') : screen === 'physios' ? (isEN ? 'Physiotherapists' : 'Fisioterapisti') : screen === 'movementScreen' ? (isEN ? 'Movement screening' : 'Screening del movimento') : screen === 'teamRegister' ? (isEN ? 'Register your team' : 'Registra la squadra') : screen === 'teamLogin' ? (isEN ? 'Team login' : 'Accedi alla squadra') : screen === 'teamForgot' ? (isEN ? 'New password' : 'Nuova password') : screen === 'teamDashboard' ? (teamAuth?.teamName || 'Offside Squadre') : screen === 'injuries' ? (selectedRegion && regionLabels[selectedRegion] ? regionLabels[selectedRegion] : (isEN ? 'Injuries' : 'Infortuni')) : (isEN ? 'Your recovery' : 'Il tuo percorso');
+  const screenTitle = screen === 'regions' ? (regionsTab === 'prevention' ? (isEN ? 'Prevention' : 'Prevenzione') : (isEN ? 'Injury' : 'Infortunio')) : screen === 'triage' ? (isEN ? 'Not sure what it is?' : 'Non sai cosa hai?') : screen === 'triageResults' ? (isEN ? 'Possible matches' : 'Possibili corrispondenze') : screen === 'firstaid' ? (isEN ? 'First aid' : 'Primi soccorsi') : screen === 'premium' ? 'Premium' : screen === 'shield' ? (isEN ? 'Shield' : 'Scudo') : screen === 'profile' ? (isEN ? 'Your profile' : 'Il tuo profilo') : screen === 'physios' ? (isEN ? 'Physiotherapists' : 'Fisioterapisti') : screen === 'movementScreen' ? (isEN ? 'Movement screening' : 'Screening del movimento') : screen === 'teamRegister' ? (isEN ? 'Register your team' : 'Registra la squadra') : screen === 'teamLogin' ? (isEN ? 'Team login' : 'Accedi alla squadra') : screen === 'teamForgot' ? (isEN ? 'New password' : 'Nuova password') : screen === 'teamDashboard' ? (teamAuth?.teamName || 'Offside Squadre') : screen === 'injuries' ? (selectedRegion && regionLabels[selectedRegion] ? regionLabels[selectedRegion] : (isEN ? 'Injuries' : 'Infortuni')) : (isEN ? 'Your recovery' : 'Il tuo percorso');
 
   // Sessione guidata aperta: quali esercizi, con quali spunte e cosa succede alla fine.
   // ------------------------------------------------------------------------------------
@@ -7315,7 +7339,7 @@ export default function Offside() {
   const openShield = (from, zone = null) => {
     haptic(8);
     shieldFromRef.current = from || screen;
-    setShieldZone(zone); setHistoryDel(null);
+    setShieldZone(zone); setHistoryDel(null); setShieldTab('zones');
     trackEvent('shield_opened', { from: from || screen, premium: premiumUnlocked ? 1 : 0 });
     setScreen('shield');
   };
@@ -7482,43 +7506,35 @@ export default function Offside() {
           )}
         </div>
         <div className="relative px-4 pb-4 pt-1">
+          {/* Una riga di stato senza riquadro, poi un solo bottone verde: l'azione del giorno. */}
           {fz ? (
-            <button type="button" onClick={() => openShield('regions', first)} className="os-focus os-press [--press:0.985] w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left" style={{ background: 'rgba(0,0,0,0.38)', border: `1px solid ${SH_COL[fz.level]}55` }}>
+            <button type="button" onClick={() => openShield('regions', first)} className="os-focus w-full flex items-center gap-2.5 py-2 text-left rounded-xl">
               <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: SH_COL[fz.level], boxShadow: `0 0 10px ${SH_COL[fz.level]}` }} />
-              <span className="flex-1 min-w-0">
-                <span className="block text-[10.5px] font-bold uppercase tracking-wider" style={{ color: colors.mutedInk }}>{compact ? (isEN ? 'Keep an eye on' : 'Da tenere d\'occhio') : (isEN ? 'Priority' : 'Priorità')}</span>
-                <span className="block text-[14.5px] font-bold leading-snug" style={{ color: '#FFFFFF', fontFamily: BRICOLAGE }}>{zoneName(first, fz.side)}</span>
+              <span className="flex-1 min-w-0 text-[13.5px] leading-snug" style={{ color: '#C9D6CF' }}>
+                {compact ? (isEN ? 'Keep an eye on: ' : 'Da tenere d\'occhio: ') : (isEN ? 'Priority: ' : 'Priorità: ')}<span className="font-bold" style={{ color: '#FFFFFF', fontFamily: BRICOLAGE }}>{zoneName(first, fz.side)}</span>
               </span>
               {shChip(fz.level)}
             </button>
           ) : injuryHistory.length === 0 ? (
-            <button type="button" onClick={() => openHistoryAdd()} className="os-focus os-press [--press:0.985] w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left" style={{ background: 'rgba(0,0,0,0.38)', border: '1px solid rgba(114,230,242,0.3)' }}>
-              <span className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(114,230,242,0.12)' }}><Plus size={16} color={LED_TEAL} /></span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-[14px] font-bold leading-snug" style={{ color: '#FFFFFF', fontFamily: BRICOLAGE }}>{isEN ? 'Add your past injuries' : 'Aggiungi i tuoi infortuni passati'}</span>
-                <span className="block text-[12px] leading-snug mt-0.5" style={{ color: colors.mutedInk }}>{isEN ? 'A past injury is the main risk factor: the Shield builds on it.' : 'Un infortunio passato è il primo fattore di rischio: lo Scudo parte da lì.'}</span>
+            <button type="button" onClick={() => openHistoryAdd()} className="os-focus w-full flex items-center gap-2.5 py-2 text-left rounded-xl">
+              <Plus size={16} color={LED_TEAL} className="flex-shrink-0" />
+              <span className="flex-1 min-w-0 text-[13.5px] leading-snug" style={{ color: '#C9D6CF' }}>
+                <span className="font-bold" style={{ color: '#FFFFFF', fontFamily: BRICOLAGE }}>{isEN ? 'Add your past injuries' : 'Aggiungi i tuoi infortuni passati'}</span>{isEN ? ': the Shield builds on them.' : ': lo Scudo parte da lì.'}
               </span>
+              <ChevronRight size={15} color={colors.mutedInk} className="flex-shrink-0" />
             </button>
           ) : (
-            <div className="flex items-center gap-3 rounded-2xl px-3.5 py-3" style={{ background: 'rgba(0,0,0,0.38)', border: `1px solid ${colors.accent}44` }}>
-              <ShieldCheck size={18} color={colors.accent} className="flex-shrink-0" />
-              <span className="text-[13px] leading-snug" style={{ color: '#D7E1EA' }}>{compact ? (isEN ? 'The other areas are green: keep them strong with prevention.' : 'Le altre zone sono in verde: tienile forti con la prevenzione.') : (isEN ? 'All your areas are green right now.' : 'Adesso tutte le tue zone sono in verde.')}</span>
-            </div>
+            <p className="flex items-center gap-2.5 py-2 text-[13.5px] leading-snug" style={{ color: '#C9D6CF' }}>
+              <ShieldCheck size={16} color={colors.accent} className="flex-shrink-0" />{compact ? (isEN ? 'The other areas are green: keep them strong with prevention.' : 'Le altre zone sono in verde: tienile forti con la prevenzione.') : (isEN ? 'All your areas are green right now.' : 'Adesso tutte le tue zone sono in verde.')}
+            </p>
           )}
-          <div className={`grid gap-2 mt-2.5 ${shieldPlan.length ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {shieldPlan.length > 0 && (premiumUnlocked ? (
-              <button type="button" onClick={() => { trackEvent('shield_plan_started', { from: 'home' }); openSession('shield'); }} className="os-focus os-btn os-btn-primary py-3 text-[13px] uppercase tracking-wide">
-                <Play size={14} weight="fill" />{isEN ? 'Shield session' : 'Sessione Scudo'}
-              </button>
-            ) : (
-              <button type="button" onClick={() => goPremium('home_shield_plan')} className="os-focus os-press [--press:0.98] inline-flex items-center justify-center gap-1.5 rounded-2xl py-3 text-[13px] font-bold" style={{ color: colors.premiumGold, background: 'rgba(245,196,81,0.08)', border: '1px solid rgba(245,196,81,0.4)' }}>
-                <Lock size={13} weight="fill" />{isEN ? 'Shield session' : 'Sessione Scudo'}
-              </button>
-            ))}
-            <button type="button" onClick={() => openShield('regions')} className="os-focus os-btn os-btn-dark py-3 text-[13px]">
-              {isEN ? 'Open your Shield' : 'Apri il tuo Scudo'}<ArrowRight size={14} />
-            </button>
-          </div>
+          <button type="button" onClick={() => { const k = premiumUnlocked && shieldPlan.length ? 'shield' : 'warmup'; trackEvent('home_prevention_today', { kind: k }); openSession(k); }} className="os-focus os-btn os-btn-primary relative w-full py-3.5 mt-2 text-[14px] uppercase tracking-wide">
+            <Play size={15} weight="fill" />{isEN ? "Today's prevention" : 'Prevenzione di oggi'}
+            <span className="os-sheen" aria-hidden="true" />
+          </button>
+          <button type="button" onClick={() => openShield('regions')} className="os-focus w-full flex items-center justify-center gap-1.5 pt-3 pb-0.5 text-[13px] font-bold rounded-xl" style={{ color: LED_GREEN }}>
+            {isEN ? 'Open your Shield' : 'Apri il tuo Scudo'}<ArrowRight size={14} />
+          </button>
         </div>
       </section>
     );
@@ -7599,6 +7615,20 @@ export default function Offside() {
           </button>
         )}
 
+        <div className="mb-5">
+          <Segmented
+            ariaLabel={isEN ? 'Shield sections' : 'Sezioni dello Scudo'}
+            value={shieldTab}
+            onChange={(k) => { haptic(6); setShieldTab(k); }}
+            led={LED_GREEN}
+            items={[
+              { key: 'zones', label: isEN ? 'Your areas' : 'Le tue zone' },
+              { key: 'history', label: isEN ? 'History and risks' : 'Storico e rischi' },
+            ]}
+          />
+        </div>
+
+        {shieldTab === 'zones' && (<>
         {dz ? (
           <div data-rv="" className="os-panel-flat p-4 mb-7" style={{ borderColor: `${SH_COL[dz.level]}44` }}>
             <div className="flex items-start justify-between gap-3">
@@ -7712,13 +7742,13 @@ export default function Offside() {
             <PitchArc size={180} />
             <p className="relative text-[18px] font-bold leading-tight" style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }}>{isEN ? 'Make the Shield yours' : 'Rendi lo Scudo tuo'}</p>
             <p className="relative text-[13px] leading-snug mt-1" style={{ color: 'rgba(255,255,255,0.72)' }}>{isEN ? 'For now it only uses where footballers get hurt most often. Add your data:' : 'Per ora usa solo dove si fanno male più spesso i calciatori. Aggiungi i tuoi dati:'}</p>
-            <div className="relative mt-3 space-y-2">
+            <div className="relative mt-3 rounded-2xl overflow-hidden" style={{ background: 'rgba(0,0,0,0.28)' }}>
               {[
                 { icon: Plus, label: isEN ? 'Your past injuries' : 'I tuoi infortuni passati', on: () => openHistoryAdd() },
                 { icon: Heartbeat, label: isEN ? 'Your age, in your profile' : 'La tua età, nel profilo', on: () => setScreen('profile') },
                 ...(isPrem ? [{ icon: Camera, label: isEN ? 'Movement screening' : 'Lo screening del movimento', on: () => setScreen('movementScreen') }] : []),
-              ].map((a) => (
-                <button key={a.label} type="button" onClick={a.on} className="os-focus os-press [--press:0.985] w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left" style={{ background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.12)' }}>
+              ].map((a, i) => (
+                <button key={a.label} type="button" onClick={a.on} className="os-focus w-full flex items-center gap-3 px-3.5 py-3.5 text-left hover:bg-white/5" style={{ borderTop: i ? '1px solid rgba(255,255,255,0.08)' : 'none' }}>
                   <a.icon size={17} color={LED_TEAL} /><span className="flex-1 text-[14px] font-bold" style={{ color: '#FFFFFF' }}>{a.label}</span><ChevronRight size={15} color="rgba(255,255,255,0.6)" />
                 </button>
               ))}
@@ -7726,6 +7756,9 @@ export default function Offside() {
           </div>
         )}
 
+        </>)}
+
+        {shieldTab === 'history' && (<>
         <SectionTitle id="shield-history" title={isEN ? 'Your injury history' : 'Il tuo storico infortuni'} hint={isEN ? 'A past injury is the main risk factor: add yours, old ones too.' : 'Un infortunio passato è il primo fattore di rischio: aggiungi i tuoi, anche quelli vecchi.'} />
         <div data-rv="" className="os-panel-flat overflow-hidden mb-3">
           {injuryHistory.length === 0 && (
@@ -7771,14 +7804,18 @@ export default function Offside() {
         {sh.watch.length > 0 && (
           <>
             <SectionTitle title={isEN ? 'What to watch out for' : 'A cosa stare attento'} hint={isEN ? 'After each of your injuries: what the studies say and what to train.' : 'Dopo ognuno dei tuoi infortuni: cosa dicono gli studi e cosa allenare.'} />
+            {(() => { const g = sh.watch.flatMap((w) => w.notes).find((n) => n.gen); return g ? (
+              <p data-rv="" className="flex gap-2.5 text-[13.5px] leading-snug mb-3" style={{ color: '#C9D6CF' }}><ShieldAlert size={15} color={colors.orange} className="mt-[2px] flex-shrink-0" /><span>{g.t}{srcChip(g.src)}</span></p>
+            ) : null; })()}
             <div className="space-y-3 mb-7">
               {sh.watch.map((w) => {
-                const all = w.notes.length ? w.notes : [{ t: isEN ? 'No specific extra risk is documented: keep the area strong with its prevention.' : 'Non è documentato un rischio in più specifico: tieni forte la zona con la sua prevenzione.', src: null }];
+                const specific = w.notes.filter((n) => !n.gen);
+                const all = specific.length ? specific : [{ t: isEN ? 'No specific extra risk is documented for this injury: keep the area strong with its prevention.' : 'Per questo infortunio non è documentato un rischio in più specifico: tieni forte la zona con la sua prevenzione.', src: null }];
                 const notes = isPrem ? all : all.slice(0, 1);
                 const moreNotes = all.length - notes.length, moreFix = !isPrem && !!w.fix;
                 const lockTxt = isEN
-                  ? (moreFix ? (moreNotes > 1 ? `${moreNotes} more facts and the programme that lowers this risk` : moreNotes === 1 ? 'One more fact and the programme that lowers this risk' : 'The programme that lowers this risk, with the numbers') : (moreNotes > 1 ? `${moreNotes} more facts from the studies` : 'One more fact from the studies'))
-                  : (moreFix ? (moreNotes > 1 ? `Altri ${moreNotes} dati e il programma che abbassa questo rischio` : moreNotes === 1 ? 'Un altro dato e il programma che abbassa questo rischio' : 'Il programma che abbassa questo rischio, con i numeri') : (moreNotes > 1 ? `Altri ${moreNotes} dati dagli studi` : 'Un altro dato dagli studi'));
+                  ? (moreFix ? (moreNotes > 1 ? `${moreNotes} more facts and what to train, from the studies` : moreNotes === 1 ? 'One more fact and what to train, from the studies' : 'What to train, from the studies') : (moreNotes > 1 ? `${moreNotes} more facts from the studies` : 'One more fact from the studies'))
+                  : (moreFix ? (moreNotes > 1 ? `Altri ${moreNotes} dati e cosa allenare, dagli studi` : moreNotes === 1 ? 'Un altro dato e cosa allenare, dagli studi' : 'Cosa allenare, dagli studi') : (moreNotes > 1 ? `Altri ${moreNotes} dati dagli studi` : 'Un altro dato dagli studi'));
                 const sideTxt = SHIELD_SIDED[w.zone] && (w.side === 'L' || w.side === 'R') ? ` · ${shSide(w.side)}` : '';
                 return (
                   <div key={w.id} data-rv="" className="os-panel-flat p-4">
@@ -7792,9 +7829,7 @@ export default function Offside() {
                       ))}
                     </ul>
                     {isPrem && w.fix && (
-                      <div className="mt-3 rounded-2xl p-3" style={{ background: 'rgba(114,230,242,0.06)', border: '1px solid rgba(114,230,242,0.18)' }}>
-                        <p className="text-[13px] leading-snug" style={{ color: colors.ink }}><ShieldCheck size={14} color={LED_TEAL} className="inline -mt-0.5 mr-1.5" />{w.fix.t}{srcChip(w.fix.src)}</p>
-                      </div>
+                      <p className="flex gap-2.5 text-[13.5px] leading-snug mt-2" style={{ color: colors.ink }}><ShieldCheck size={15} color={LED_TEAL} className="mt-[2px] flex-shrink-0" /><span>{w.fix.t}{srcChip(w.fix.src)}</span></p>
                     )}
                     {preventionData[w.zone] && !(sh.current && sh.current.zone === w.zone) && (
                       <button type="button" onClick={() => { trackEvent('shield_session_started', { zone: w.zone, from: 'watch' }); openSession('prevention', { key: w.zone }); }} className="os-focus inline-flex items-center gap-1.5 mt-2 text-[13px] font-bold py-1.5" style={{ color: LED_TEAL }}>
@@ -7809,9 +7844,16 @@ export default function Offside() {
           </>
         )}
 
-        <div data-rv="" className="os-panel-flat p-4 mb-2">
-          <p className="flex items-center gap-2 text-[14px] font-bold" style={{ color: colors.ink, fontFamily: BRICOLAGE }}><Info size={15} color={LED_TEAL} />{isEN ? 'How it works' : 'Come funziona'}</p>
-          <p className="text-[12.5px] leading-relaxed mt-1.5" style={{ color: colors.mutedInk }}>
+        </>)}
+
+        <div data-rv="" className="os-panel-flat mb-2">
+          <button type="button" onClick={() => setShieldHowOpen((v) => !v)} aria-expanded={shieldHowOpen} className="os-focus w-full flex items-center gap-2 px-4 py-3.5 text-left rounded-[18px]">
+            <Info size={15} color={LED_TEAL} className="flex-shrink-0" />
+            <span className="flex-1 text-[14px] font-bold" style={{ color: colors.ink, fontFamily: BRICOLAGE }}>{isEN ? 'How the Shield works' : 'Come funziona lo Scudo'}</span>
+            <ChevronDown size={16} color={colors.mutedInk} style={{ transform: shieldHowOpen ? 'rotate(180deg)' : 'none', transition: 'transform 200ms ease' }} />
+          </button>
+          {shieldHowOpen && (<div className="px-4 pb-4 -mt-1 os-fadein">
+          <p className="text-[12.5px] leading-relaxed" style={{ color: colors.mutedInk }}>
             {isEN
               ? 'The Shield ranks the areas to protect using what you have entered in Offside: past injuries, current recovery, pain you logged, check-ins, screenings, prevention done, age and position. The numbers come from the studies cited; the weights are a cautious choice by Offside. It does not predict injuries: no test can (Bahr 2016). Everything stays on your phone. Educational information: it does not replace the advice of a doctor or physiotherapist.'
               : 'Lo Scudo mette in ordine le zone da proteggere con quello che hai messo in Offside: infortuni passati, percorso in corso, dolore segnato, check-in, screening, prevenzione fatta, età e ruolo. I numeri vengono dagli studi citati, i pesi sono una scelta prudente di Offside. Non prevede gli infortuni: nessun test ci riesce (Bahr 2016). Tutto resta sul tuo telefono. Informazioni a scopo educativo: non sostituiscono il parere di un medico o di un fisioterapista.'}
@@ -7822,6 +7864,7 @@ export default function Offside() {
             </p>
           )}
           <div className="mt-1">{renderSourcesLink('g:scudo', null, LED_TEAL)}</div>
+          </div>)}
         </div>
       </div>
     );
@@ -7996,6 +8039,13 @@ export default function Offside() {
           {shareCopied ? <Check size={16} color={LED_GREEN} className="os-check-pop" /> : <Share2 size={16} />}
         </button>
       )}
+      {!isTeamScreen && !['premium', 'profile'].includes(screen) && (premiumUnlocked ? (
+        <span className="os-led-chip" style={{ fontSize: 11 }} aria-label={isEN ? 'Premium active' : 'Premium attivo'}><Trophy size={11} weight="fill" />PRO</span>
+      ) : (
+        <button type="button" onClick={() => goPremium('topbar')} className="os-focus os-press [--press:0.95] inline-flex items-center gap-1 rounded-full px-3 h-9 text-[11px] font-bold uppercase tracking-[0.12em]" style={{ background: GOLD_GRADIENT, color: '#0B121A', fontFamily: BRICOLAGE }} aria-label={isEN ? 'Discover Premium' : 'Scopri Premium'}>
+          <Trophy size={12} weight="fill" />PRO
+        </button>
+      ))}
       {screen !== 'profile' && !isTeamScreen && (
         <button onClick={() => setScreen('profile')} className="os-focus os-icon-btn rounded-full" aria-label={isEN ? 'Your profile' : 'Il tuo profilo'}>
           <User size={17} />
@@ -8020,89 +8070,61 @@ export default function Offside() {
         {screen === 'regions' && (
           <>
             <PageTitle
-              title={isEN ? 'Today' : 'Oggi'}
+              title={regionsTab === 'prevention' ? (isEN ? 'Prevention' : 'Prevenzione') : (isEN ? 'Injury' : 'Infortunio')}
               sub={todayLabelCap}
               right={!hero ? (
                 <span className="os-led-chip mb-1"><span className="os-live" />{isEN ? `Season ${seasonLabel}` : `Stagione ${seasonLabel}`}</span>
               ) : null}
             />
 
-            {hero ? (
-              <div className="mb-4">
-                <div data-rv="" className="os-pitch os-floodsweep os-vt-matchday os-depth p-5">
-                  <PitchArc size={210} />
-                  <div className="relative flex items-center gap-2 mb-3 pr-12">
-                    <span className="os-led-chip"><span className="os-live" />{isEN ? 'Live' : 'In corso'}</span>
-                    <span style={{ fontFamily: BRICOLAGE, color: 'rgba(255,255,255,0.7)', letterSpacing: '0.1em' }} className="text-[10.5px] font-bold uppercase">
-                      {isEN ? `Day ${hero.dayNum} · Phase ${hero.phaseIdx + 1}/${hero.inj.phases.length}` : `Giorno ${hero.dayNum} · Fase ${hero.phaseIdx + 1}/${hero.inj.phases.length}`}
-                    </span>
+            {regionsTab === 'prevention' ? (
+              <>
+                {/* La settimana in una riga: giorni con prevenzione fatta (riscaldamento, Sessione Scudo o esercizi di una zona). */}
+                <div data-rv="" className="flex items-center gap-3 mb-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: LED_GREEN }}>{isEN ? 'This week' : 'Questa settimana'}</p>
+                    <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[14px] font-bold leading-snug mt-0.5">
+                      {weekDone >= WEEK_GOAL ? (isEN ? 'Weekly goal reached' : 'Obiettivo raggiunto') : (isEN ? `${weekDone} of ${WEEK_GOAL} days` : `${weekDone} di ${WEEK_GOAL} giorni`)}
+                    </p>
+                    {weekStreak > 0 && <p className="text-[11.5px] font-bold mt-0.5" style={{ color: colors.orange }}><Flame size={11} weight="fill" className="inline -mt-0.5 mr-1" />{isEN ? `${weekStreak} ${weekStreak === 1 ? 'week' : 'weeks'} in a row` : `${weekStreak} ${weekStreak === 1 ? 'settimana' : 'settimane'} di fila`}</p>}
                   </div>
-                  <button
-                    onClick={() => {
-                      if (deletingKey === hero.key) deleteInjuryData(hero.key);
-                      else { setDeletingKey(hero.key); haptic(12); setTimeout(() => setDeletingKey((k) => (k === hero.key ? null : k)), 3000); }
-                    }}
-                    style={{ backgroundColor: deletingKey === hero.key ? colors.red : 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.12)' }}
-                    className="os-focus os-press [--press:0.95] absolute top-4 right-4 h-10 min-w-10 px-3 rounded-full flex items-center justify-center gap-1.5 z-10"
-                    aria-label={deletingKey === hero.key ? (isEN ? 'Tap again to delete this recovery' : 'Tocca di nuovo per eliminare il percorso') : (isEN ? 'Delete this recovery' : 'Elimina questo percorso')}
-                  >
-                    <Trash size={15} color={deletingKey === hero.key ? '#FFFFFF' : 'rgba(255,255,255,0.75)'} />
-                    {deletingKey === hero.key && <span className="text-[12px] font-bold text-white os-fadein">{isEN ? 'Delete?' : 'Elimina?'}</span>}
-                  </button>
-                  <p className="os-cond relative text-[26px] font-extrabold uppercase leading-[1.02] mb-4 line-clamp-2" style={{ color: '#FFFFFF' }}>{hero.inj.label}</p>
-                  <div className="relative">
-                    <MatchClock minute={hero.minute} overtime={hero.overtime} segments={hero.segments} daysLeft={hero.daysLeft} isEN={isEN} />
+                  <div className="flex gap-1 flex-shrink-0" role="img" aria-label={isEN ? `Prevention days this week: ${weekDone}` : `Giorni di prevenzione questa settimana: ${weekDone}`}>
+                    {prevWeekDays.map((d) => (
+                      <span key={d.iso} className="flex flex-col items-center gap-1">
+                        <span className="w-[22px] h-[22px] rounded-full grid place-items-center" style={{ background: d.done ? LED_GREEN : 'rgba(255,255,255,0.06)', border: d.isToday ? `1.5px solid ${d.done ? LED_GREEN : 'rgba(255,255,255,0.5)'}` : '1px solid rgba(255,255,255,0.08)', boxShadow: d.done ? `0 0 8px ${LED_GREEN}88` : 'none' }}>{d.done && <Check size={10} color="#03130A" weight="bold" />}</span>
+                        <span style={{ fontFamily: BRICOLAGE, color: d.isToday ? '#FFFFFF' : 'rgba(255,255,255,0.45)' }} className="text-[9px] font-bold leading-none">{d.label}</span>
+                      </span>
+                    ))}
                   </div>
-                  {(hero.streakCount > 0 || hero.exTotal > 0) && (
-                    <div className="relative flex flex-wrap items-center gap-2 mt-5">
-                      {hero.streakCount > 0 && (
-                        <span style={{ backgroundColor: 'rgba(255,217,160,0.12)', color: '#FFD9A0', border: '1px solid rgba(255,217,160,0.2)' }} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-bold">
-                          <Flame size={13} weight="fill" />{isEN ? `${hero.streakCount}-session streak` : `${hero.streakCount} presenze di fila`}
-                        </span>
-                      )}
-                      {hero.exTotal > 0 && (
-                        <span className="os-chip os-tabular text-[11.5px]" style={{ background: 'rgba(0,0,0,0.25)' }}>
-                          {isEN ? `Phase exercises ${hero.exDone}/${hero.exTotal}` : `Esercizi della fase ${hero.exDone}/${hero.exTotal}`}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  <button
-                    onClick={() => { resumeInjury(hero.key); }}
-                    className={`os-focus os-btn relative w-full py-4 mt-5 text-[14px] uppercase tracking-wide ${hero.doneToday ? 'os-btn-dark' : 'os-btn-primary'}`}
-                    style={hero.doneToday ? { color: LED_GREEN, borderColor: `${LED_GREEN}55` } : undefined}
-                  >
-                    {hero.doneToday ? <CheckCircle2 size={19} weight="fill" /> : <PlayCircle size={19} weight="fill" />}
-                    {hero.doneToday ? (isEN ? "Today's session is in the net" : 'Sessione di oggi in rete') : (isEN ? "Today's session" : 'Allenamento di oggi')}
-                    {!hero.doneToday && <span className="os-sheen" aria-hidden="true" />}
-                  </button>
-                  {hero.doneToday && (
-                    <p style={{ color: 'rgba(255,255,255,0.62)' }} className="relative text-[11.5px] text-center mt-2.5">{isEN ? 'See you tomorrow: the clock keeps running.' : 'Ci vediamo domani: il cronometro va avanti.'}</p>
-                  )}
                 </div>
-
-                {otherActiveKeys.length > 0 && (
-                  <div className="mt-5" data-rv="">
-                    <p className="os-label mb-2.5" style={{ color: colors.mutedInk }}>{isEN ? 'Other recoveries' : 'Altri percorsi'}</p>
-                    <div className="os-shelf">
-                      {otherActiveKeys.map((key) => {
+                {renderShieldHome(!!hero)}
+                {renderDemoOfDay()}
+              </>
+            ) : (
+              <>
+                {activeInjuryKeys.length > 0 && (
+                  <div data-rv="" className="mb-6">
+                    <p className="os-label mb-2.5" style={{ color: colors.mutedInk }}>{isEN ? (activeInjuryKeys.length === 1 ? 'Your recovery' : 'Your recoveries') : (activeInjuryKeys.length === 1 ? 'Il tuo percorso' : 'I tuoi percorsi')}</p>
+                    <div className="os-panel-flat overflow-hidden">
+                      {activeInjuryKeys.map((key, i) => {
                         const inj = injuriesData[key];
                         const sevData = inj.severityData[injurySeverities[key] || 'moderato'];
                         const dayNum = daysSince(injuryDates[key]);
-                        const raw = Math.round((dayNum / sevData.totalEstimateDays) * 90);
+                        const left = sevData.totalEstimateDays - dayNum;
                         return (
-                          <div key={key} className="os-shelf-card os-panel w-[236px] flex items-center gap-2 pl-4 pr-2 py-3">
+                          <div key={key} className="flex items-center gap-2 pl-4 pr-2 py-3" style={{ borderTop: i ? '1px solid rgba(255,255,255,0.07)' : 'none' }}>
                             <button onClick={() => resumeInjury(key)} className="os-focus flex-1 min-w-0 flex items-center gap-3 text-left rounded-xl">
-                              <span style={{ fontFamily: BEBAS, color: LED_GREEN, textShadow: `0 0 12px ${LED_GREEN}55` }} className="text-[34px] leading-none os-tabular w-[52px] flex-shrink-0">{Math.min(raw, 90)}{raw > 90 ? '+' : ''}'</span>
+                              <span className="flex-shrink-0 w-2.5 h-2.5 rounded-full" style={{ background: LED_GREEN, boxShadow: `0 0 10px ${LED_GREEN}` }} />
                               <span className="min-w-0">
-                                <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="block text-[13.5px] font-semibold leading-tight line-clamp-2">{inj.label}</span>
-                                <span style={{ color: colors.mutedInk }} className="block text-[11.5px] mt-0.5">{isEN ? `Day ${dayNum}` : `Giorno ${dayNum}`}</span>
+                                <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="block text-[14.5px] font-bold leading-tight line-clamp-2">{inj.label}</span>
+                                <span style={{ color: colors.mutedInk }} className="block text-[12px] mt-0.5">{isEN ? `Day ${dayNum} · ${left > 0 ? `${left} ${left === 1 ? 'day' : 'days'} to the estimated return` : 'past the estimate'}` : `Giorno ${dayNum} · ${left > 0 ? `${left} gg al rientro stimato` : 'oltre la stima'}`}</span>
                               </span>
+                              <ChevronRight size={16} color={colors.mutedInk} className="ml-auto flex-shrink-0" />
                             </button>
                             <button
                               onClick={() => {
                                 if (deletingKey === key) deleteInjuryData(key);
-                                else { setDeletingKey(key); setTimeout(() => setDeletingKey((k) => (k === key ? null : k)), 3000); }
+                                else { setDeletingKey(key); haptic(12); setTimeout(() => setDeletingKey((k) => (k === key ? null : k)), 3000); }
                               }}
                               style={{ backgroundColor: deletingKey === key ? colors.red : 'rgba(255,255,255,0.05)' }}
                               className="os-focus os-press [--press:0.95] flex-shrink-0 h-10 min-w-10 px-2.5 rounded-full flex items-center justify-center gap-1"
@@ -8117,11 +8139,7 @@ export default function Offside() {
                     </div>
                   </div>
                 )}
-                <div className="mt-3">{renderRedFlagsBar()}</div>
-                {renderShieldHome(true)}
-                {renderDemoOfDay()}
-              </div>
-            ) : (selectedInjury && injuriesData[selectedInjury] && !injuryDates[selectedInjury]) ? (
+                {(selectedInjury && injuriesData[selectedInjury] && !injuryDates[selectedInjury]) && (
               <div data-rv="" className="os-pitch os-floodsweep p-5 mb-4">
                 <PitchArc size={200} />
                 <p className="os-cond relative text-[26px] font-extrabold uppercase leading-[1.02]" style={{ color: '#FFFFFF' }}>{injuriesData[selectedInjury].label}</p>
@@ -8131,56 +8149,12 @@ export default function Offside() {
                   <Timer size={18} weight="fill" />{isEN ? 'Start the clock' : 'Avvia il cronometro'}
                 </button>
               </div>
-            ) : (
-              <>
-                {renderShieldHome(false)}
-                {renderDemoOfDay()}
-                <section data-rv="" aria-label={isEN ? 'Your week' : 'La tua settimana'} className="os-panel-flat p-4 mb-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: LED_GREEN }}>{isEN ? 'Your week' : 'La tua settimana'}</p>
-                      <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[16.5px] font-bold leading-snug mt-0.5">
-                        {weekDone >= WEEK_GOAL ? (isEN ? 'Weekly goal reached' : 'Obiettivo della settimana raggiunto') : (isEN ? `${weekDone} of ${WEEK_GOAL} prevention days` : `${weekDone} ${weekDone === 1 ? 'giorno' : 'giorni'} di prevenzione su ${WEEK_GOAL}`)}
-                      </p>
-                    </div>
-                    {weekStreak > 0 && (
-                      <span className="flex-shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold" style={{ color: colors.orange, background: 'rgba(255,178,92,0.12)', border: '1px solid rgba(255,178,92,0.35)' }}>
-                        <Flame size={13} weight="fill" />{isEN ? `${weekStreak} wk` : `${weekStreak} sett.`}
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-7 gap-1.5 mt-3" role="img" aria-label={isEN ? `Prevention days this week: ${weekDone}` : `Giorni di prevenzione questa settimana: ${weekDone}`}>
-                    {prevWeekDays.map((d) => (
-                      <span key={d.iso} className="flex flex-col items-center gap-1">
-                        <span className="w-full aspect-square max-w-[34px] rounded-[10px] flex items-center justify-center" style={{ background: d.done ? LED_GREEN : 'rgba(255,255,255,0.06)', border: d.isToday ? `2px solid ${d.done ? LED_GREEN : 'rgba(255,255,255,0.45)'}` : '1px solid rgba(255,255,255,0.06)', boxShadow: d.done ? `0 0 10px ${LED_GREEN}88` : 'none' }}>
-                          {d.done && <Check size={12} color="#03130A" weight="bold" />}
-                        </span>
-                        <span style={{ fontFamily: BRICOLAGE, color: d.isToday ? '#FFFFFF' : 'rgba(255,255,255,0.5)' }} className="text-[10px] font-bold">{d.label}</span>
-                      </span>
-                    ))}
-                  </div>
-                  <p className="text-[12px] leading-snug mt-2.5" style={{ color: colors.mutedInk }}>
-                    {weekDone === 0 && lastWeekCount > 0
-                      ? (isEN ? `Last week: ${lastWeekCount} ${lastWeekCount === 1 ? 'day' : 'days'}${lastWeekCount >= WEEK_GOAL ? ', goal reached' : ''}. ` : `La scorsa settimana: ${lastWeekCount} ${lastWeekCount === 1 ? 'giorno' : 'giorni'}${lastWeekCount >= WEEK_GOAL ? ', obiettivo raggiunto' : ''}. `)
-                      : ''}
-                    {weekStreak > 0
-                      ? (isEN ? `${weekStreak} ${weekStreak === 1 ? 'week' : 'weeks'} in a row with the goal: keep the streak going.` : `${weekStreak} ${weekStreak === 1 ? 'settimana' : 'settimane'} di fila con l'obiettivo: non spezzare la serie.`)
-                      : (isEN ? 'Warm-up, Shield session or an area\'s exercises: 2 days a week are enough.' : 'Riscaldamento, Sessione Scudo o esercizi di una zona: bastano 2 giorni a settimana.')}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 mt-3">
-                    <button type="button" onClick={() => { trackEvent('home_prevention_today', { kind: premiumUnlocked && shieldPlan.length ? 'shield' : 'warmup' }); openSession(premiumUnlocked && shieldPlan.length ? 'shield' : 'warmup'); }} className="os-focus os-btn os-btn-primary relative py-3 px-2 text-[13px] font-bold">
-                      <Play size={14} weight="fill" />{isEN ? "Today's prevention" : 'Prevenzione di oggi'}
-                    </button>
-                    <button type="button" onClick={() => { setRegionsTab('injury'); setTimeout(() => scrollToId('sez-trova'), 140); }} className="os-focus os-btn os-btn-dark relative py-3 px-2 text-[13px] font-bold">
-                      <Bandage size={16} />{isEN ? 'Got hurt?' : 'Ti sei fatto male?'}
-                    </button>
-                  </div>
-                </section>
+                )}
               </>
             )}
 
             {/* Mai dentro l'app iPhone: lì Offside è già installata. */}
-            {!IS_NATIVE && !installDismissed && !(typeof window !== 'undefined' && window.matchMedia('(display-mode: standalone)').matches) && (
+            {(warmupLog.length + preventionLog.length > 0 || Object.keys(dailyLog || {}).length > 0) && !IS_NATIVE && !installDismissed && !(typeof window !== 'undefined' && window.matchMedia('(display-mode: standalone)').matches) && (
               <InstallBanner
                 isEN={isEN}
                 canInstall={!!installPromptEvent}
@@ -8252,31 +8226,17 @@ export default function Offside() {
               );
             })()}
 
-            <div id="home-tabs" className="os-seg-sticky -mx-5 sm:-mx-8 px-5 sm:px-8 pt-2 pb-3 mb-3" style={{ background: 'linear-gradient(180deg, rgba(4,10,7,0.92) 0%, rgba(4,10,7,0.92) 72%, rgba(4,10,7,0) 100%)' }}>
-              <Segmented
-                size="lg"
-                ariaLabel={isEN ? 'App sections' : 'Sezioni dell\'app'}
-                value={regionsTab}
-                onChange={(k) => { setRegionsTab(k); const el = document.getElementById('home-tabs'); if (el && el.getBoundingClientRect().top < 40) el.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }); }}
-                led={regionsTab === 'prevention' ? LED_TEAL : LED_GREEN}
-                items={[
-                  { key: 'injury', icon: Bandage, label: isEN ? 'Injury' : 'Infortunio', sub: isEN ? 'to recover' : 'per recuperare', color: LED_GREEN },
-                  { key: 'prevention', icon: ShieldCheck, label: isEN ? 'Prevention' : 'Prevenzione', sub: isEN ? 'to stay fit' : 'per non farti male', color: LED_TEAL },
-                ]}
-              />
-            </div>
-
             <div key={regionsTab} className={paneClass('regions')}>
             {regionsTab === 'injury' ? (
               <>
                 <div className="grid grid-cols-2 gap-3 mb-7">
-                  <button data-rv="" onClick={() => setScreen('firstaid')} className="os-focus os-press [--press:0.97] relative overflow-hidden flex flex-col justify-between gap-6 rounded-[22px] p-4 text-left min-h-[150px]" style={{ background: 'linear-gradient(160deg, #5BE699 0%, #34C97A 55%, #1F9E5B 100%)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.4), 0 18px 36px -18px rgba(61,220,132,0.8)' }}>
-                    <span className="w-11 h-11 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(3,19,10,0.14)' }}><FirstAid size={22} color="#03130A" weight="fill" /></span>
+                  <button data-rv="" onClick={() => setScreen('firstaid')} className="os-focus os-press [--press:0.97] os-panel relative overflow-hidden flex flex-col justify-between gap-6 p-4 text-left min-h-[150px]" style={{ borderColor: 'rgba(255,107,94,0.45)', background: 'linear-gradient(160deg, rgba(255,107,94,0.16), rgba(255,107,94,0.03))' }}>
+                    <span className="w-11 h-11 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(255,107,94,0.14)', border: '1px solid rgba(255,107,94,0.35)' }}><FirstAid size={22} color={colors.red} weight="fill" /></span>
                     <span>
-                      <span style={{ fontFamily: BRICOLAGE, color: '#03130A' }} className="block text-[16px] font-extrabold leading-[1.1]">{isEN ? 'Just got hurt?' : 'Ti sei appena fatto male?'}</span>
-                      <span style={{ color: 'rgba(3,19,10,0.78)' }} className="block text-[12px] font-semibold mt-1 leading-snug">{isEN ? 'What to do in the first few minutes' : 'Cosa fare nei primi minuti'}</span>
+                      <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="block text-[16px] font-extrabold leading-[1.1]">{isEN ? 'Just got hurt?' : 'Ti sei appena fatto male?'}</span>
+                      <span style={{ color: colors.mutedInk }} className="block text-[12px] font-medium mt-1 leading-snug">{isEN ? 'What to do in the first few minutes' : 'Cosa fare nei primi minuti'}</span>
                     </span>
-                    <ArrowRight size={18} color="#03130A" className="absolute top-4 right-4" />
+                    <ArrowRight size={18} color={colors.red} className="absolute top-4 right-4" />
                   </button>
                   <button data-rv="" onClick={startTriage} className="os-focus os-press [--press:0.97] os-panel relative overflow-hidden flex flex-col justify-between gap-6 p-4 text-left min-h-[150px]">
                     <span className="w-11 h-11 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(125,255,168,0.1)', border: `1px solid ${LED_GREEN}33` }}><HelpCircle size={22} color={LED_GREEN} /></span>
@@ -8288,8 +8248,7 @@ export default function Offside() {
                   </button>
                 </div>
 
-                <SectionTitle id="sez-trova" title={isEN ? 'Find your injury' : 'Trova il tuo infortunio'} hint={isEN ? 'Four steps to a phase-by-phase plan.' : 'Quattro tappe per avere un percorso fase per fase.'} />
-                <FlowSteps current={0} isEN={isEN} />
+                <SectionTitle id="sez-trova" title={isEN ? 'Find your injury' : 'Trova il tuo infortunio'} hint={isEN ? 'Search by name or tap where it hurts.' : 'Cerca per nome o tocca dove ti fa male.'} />
                 <InjurySearch
                   injuriesData={injuriesData}
                   regions={regions}
@@ -8337,13 +8296,22 @@ export default function Offside() {
               </>
             ) : (
               <>
-                {selectedInjury && injuriesData[selectedInjury] && (
-                  <button data-rv="" onClick={() => resumeInjury(selectedInjury)} className="os-focus os-panel-flat w-full flex items-center gap-2 px-4 py-3 mb-5 text-left hover:bg-white/5 transition-colors">
-                    <ArrowLeft size={15} color={LED_GREEN} className="flex-shrink-0" />
-                    <span style={{ color: LED_GREEN }} className="text-sm font-semibold">{isEN ? `Back to ${injuriesData[selectedInjury].label}` : `Torna a ${injuriesData[selectedInjury].label}`}</span>
-                  </button>
-                )}
-                <SectionTitle title={isEN ? 'Train so you don\'t get hurt' : 'Allenati per non farti male'} hint={isEN ? 'The best time to work on an injury is before it happens: nothing needs to hurt.' : 'Il momento migliore per lavorare su un infortunio è prima che succeda: non serve avere nulla che fa male.'} />
+                {(() => {
+                  const last = movementScreenings[0];
+                  const meta = last ? movementVerdictMeta(last.result.level) : null;
+                  return (
+                    <button data-rv="" onClick={() => { if (premiumUnlocked) { trackEvent('movement_screening_opened'); setScreen('movementScreen'); } else { trackEvent('movement_screening_teaser_clicked'); goPremium('screening'); } }} className="os-focus os-press [--press:0.985] os-panel-flat w-full flex items-center gap-3 px-4 py-3.5 mb-6 text-left" style={{ borderColor: premiumUnlocked ? `${LED_TEAL}44` : 'rgba(245,196,81,0.32)' }}>
+                      <span className="w-10 h-10 rounded-xl grid place-items-center flex-shrink-0" style={{ background: premiumUnlocked ? 'rgba(114,230,242,0.12)' : 'rgba(245,196,81,0.12)' }}><Camera size={19} color={premiumUnlocked ? LED_TEAL : colors.premiumGold} /></span>
+                      <span className="flex-1 min-w-0">
+                        <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="block text-[14.5px] font-bold leading-snug">{isEN ? 'Quick test: squat and balance' : 'Test rapido: squat ed equilibrio'}</span>
+                        <span style={{ color: meta ? meta.color : colors.mutedInk }} className="block text-[12px] leading-snug mt-0.5">
+                          {last ? (isEN ? `Last: ${last.test === 'squat' ? 'Squat' : 'Balance'} — ${movementVerdictCopy(last.test, last.result, isEN).title}` : `Ultimo: ${last.test === 'squat' ? 'Squat' : 'Equilibrio'} — ${movementVerdictCopy(last.test, last.result, isEN).title}`) : (isEN ? 'With the camera: symmetry, knee control, stability' : 'Con la fotocamera: simmetria, controllo del ginocchio, stabilità')}
+                        </span>
+                      </span>
+                      {premiumUnlocked ? <ChevronRight size={16} color={colors.mutedInk} className="flex-shrink-0" /> : <span style={{ color: colors.premiumGold, fontFamily: BRICOLAGE }} className="text-[10px] font-bold uppercase tracking-[0.12em] flex-shrink-0">Premium</span>}
+                    </button>
+                  );
+                })()}
 
                 <div id="prev-warmup" data-rv="" className="os-pitch-teal os-floodsweep p-5 mb-7 scroll-mt-4">
                   <PitchArc size={200} />
@@ -8357,24 +8325,9 @@ export default function Offside() {
                       <p style={{ fontFamily: BRICOLAGE, color: 'rgba(255,255,255,0.58)', letterSpacing: '0.1em' }} className="text-[8.5px] font-bold uppercase mt-1">{isEN ? 'Areas trained' : 'Zone allenate'}</p>
                     </div>
                   </div>
-                  <div className="relative flex items-baseline gap-2 mt-4">
-                    <p style={{ fontFamily: BEBAS, color: '#FFFFFF' }} className="text-[46px] leading-[0.85] os-tabular"><CountUp value={warmupWeekCount} /></p>
-                    <p style={{ fontFamily: BEBAS, color: 'rgba(255,255,255,0.5)' }} className="text-[22px] leading-none">{isEN ? (warmupWeekCount === 1 ? 'session this week' : 'sessions this week') : (warmupWeekCount === 1 ? 'sessione questa settimana' : 'sessioni questa settimana')}</p>
-                  </div>
-                  <p style={{ color: 'rgba(255,255,255,0.72)' }} className="relative text-xs mt-1">{warmupWeekCount >= 2 ? (isEN ? 'Weekly goal reached. Keep it up.' : 'Obiettivo della settimana raggiunto. Continua così.') : (isEN ? `Goal: at least 2 a week (${2 - warmupWeekCount} to go)` : `Obiettivo: almeno 2 a settimana (${2 - warmupWeekCount === 1 ? 'ne manca 1' : `ne mancano ${2 - warmupWeekCount}`})`)}</p>
-                  <div className="relative grid grid-cols-7 gap-1.5 mt-4" role="img" aria-label={isEN ? `Warm-ups this week: ${warmupWeekCount}` : `Riscaldamenti questa settimana: ${warmupWeekCount}`}>
-                    {weekDays.map((d, i) => (
-                      <div key={d.iso} className="flex flex-col items-center gap-1">
-                        <span className="os-rise w-full aspect-square max-w-[36px] rounded-[10px] flex items-center justify-center" style={{ '--d': `${200 + i * 55}ms`, backgroundColor: d.done ? LED_TEAL : 'rgba(255,255,255,0.08)', border: d.isToday ? `2px solid ${d.done ? LED_TEAL : 'rgba(255,255,255,0.6)'}` : '2px solid transparent', boxShadow: d.done ? `0 0 14px ${LED_TEAL}99` : 'none', opacity: d.future ? 0.45 : 1 }}>
-                          {d.done && <Check size={14} color="#06282D" weight="bold" />}
-                        </span>
-                        <span style={{ fontFamily: BRICOLAGE, color: d.isToday ? '#FFFFFF' : 'rgba(255,255,255,0.5)' }} className="text-[10px] font-bold">{d.label}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <button onClick={() => openSession('warmup')} className="os-focus os-btn os-btn-teal relative w-full py-4 mt-5 text-[14px] uppercase tracking-wide">
-                    <Play size={17} weight="fill" />{isEN ? 'Start the warm-up' : 'Inizia il riscaldamento'}
-                    <span className="os-sheen" aria-hidden="true" />
+                  <p style={{ color: 'rgba(255,255,255,0.72)' }} className="relative text-[12px] mt-3">{warmupWeekCount >= 2 ? (isEN ? `${warmupWeekCount} this week: goal reached` : `${warmupWeekCount} questa settimana: obiettivo raggiunto`) : (isEN ? `${warmupWeekCount} this week · goal: 2` : `${warmupWeekCount} questa settimana · obiettivo: 2`)}</p>
+                  <button onClick={() => openSession('warmup')} className="os-focus os-btn os-btn-dark relative w-full py-3.5 mt-4 text-[14px] uppercase tracking-wide" style={{ color: LED_TEAL, borderColor: `${LED_TEAL}55` }}>
+                    <Play size={16} weight="fill" />{isEN ? 'Start the warm-up' : 'Inizia il riscaldamento'}
                   </button>
                   <div className="relative flex gap-2 mt-2.5">
                     <button onClick={toggleWarmupToday} aria-pressed={warmupDoneToday} className={`os-focus os-btn flex-1 py-3 text-[13px] ${warmupDoneToday ? '' : 'os-btn-dark'}`} style={warmupDoneToday ? { background: 'rgba(114,230,242,0.16)', color: LED_TEAL, border: `1px solid ${LED_TEAL}66` } : undefined}>
@@ -8404,58 +8357,7 @@ export default function Offside() {
                   })}
                 </div>
 
-                {!premiumUnlocked ? (
-                  <button data-rv="" onClick={() => { trackEvent('movement_screening_teaser_clicked'); setScreen('premium'); }} style={{ background: 'linear-gradient(120deg, #FBE29A, #8A6414 38%, #F5C451 70%, #6B4D0C)' }} className="os-focus os-press [--press:0.98] relative w-full overflow-hidden rounded-[28px] p-[1.5px] mb-7 text-left shadow-lg hover:brightness-110">
-                    <div className="os-pitch-gold relative rounded-[27px] p-5" style={{ border: 0 }}>
-                      <PitchArc size={170} />
-                      <div className="relative flex items-center gap-2.5 mb-3">
-                        <div style={{ background: GOLD_GRADIENT }} className="w-10 h-10 rounded-xl flex items-center justify-center shadow-sm"><Camera size={19} color="#0B121A" weight="fill" /></div>
-                        <span style={{ fontFamily: BEBAS, letterSpacing: '0.14em' }} className="os-gold-text text-[16px] leading-none">Premium</span>
-                      </div>
-                      <p style={{ fontFamily: BRICOLAGE, color: '#FFFFFF' }} className="relative text-[18px] font-bold mb-1.5">{isEN ? 'Movement screening' : 'Screening del movimento'}</p>
-                      <p style={{ color: '#B8C4CE' }} className="relative text-sm leading-relaxed mb-4">{isEN ? 'Use your camera for a real-time look at squats and balance: symmetry, knee control, stability. It all runs on your phone.' : 'Usa la fotocamera per uno sguardo in tempo reale a squat ed equilibrio: simmetria, controllo del ginocchio, stabilità. Gira tutto sul telefono.'}</p>
-                      <span style={{ background: GOLD_GRADIENT, color: '#0B121A', fontFamily: BRICOLAGE }} className="relative inline-flex items-center gap-1.5 overflow-hidden px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wide shadow-sm">
-                        <Lock size={12} weight="fill" />{isEN ? 'Unlock Premium' : 'Sblocca Premium'}
-                      </span>
-                    </div>
-                  </button>
-                ) : (
-                  <button data-rv="" onClick={() => { trackEvent('movement_screening_opened'); setScreen('movementScreen'); }} className="os-focus os-press [--press:0.98] os-panel w-full text-left p-5 mb-7" style={{ borderColor: `${LED_TEAL}44` }}>
-                    <div className="flex items-start gap-3.5">
-                      <div style={{ background: 'rgba(114,230,242,0.12)', border: `1px solid ${LED_TEAL}44` }} className="flex-shrink-0 w-12 h-12 rounded-2xl flex items-center justify-center">
-                        <Camera size={22} color={LED_TEAL} />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-base font-bold">{isEN ? 'Movement screening' : 'Screening del movimento'}</p>
-                        </div>
-                        <p style={{ color: colors.mutedInk }} className="text-sm leading-relaxed">{isEN ? 'Camera-based squat and balance check — nothing ever leaves your phone.' : 'Analisi di squat ed equilibrio con la fotocamera — nulla lascia mai il tuo telefono.'}</p>
-                        {movementScreenings.length > 0 && (() => {
-                          const last = movementScreenings[0];
-                          const meta = movementVerdictMeta(last.result.level);
-                          return (
-                            <p style={{ color: meta.color }} className="text-xs font-semibold mt-1.5">
-                              {isEN ? `Last: ${last.test === 'squat' ? 'Squat' : 'Balance'} — ${movementVerdictCopy(last.test, last.result, isEN).title}` : `Ultimo: ${last.test === 'squat' ? 'Squat' : 'Equilibrio'} — ${movementVerdictCopy(last.test, last.result, isEN).title}`}
-                            </p>
-                          );
-                        })()}
-                      </div>
-                      <ChevronRight size={18} color={colors.mutedInk} className="flex-shrink-0 mt-1" />
-                    </div>
-                  </button>
-                )}
-
-                <SectionTitle id="prev-zones" title={isEN ? 'Prevention exercises' : 'Esercizi di prevenzione'} hint={isEN ? 'Each area: what it protects you from, how often, a quick test and practical tips. Tick what you do: it stays saved.' : 'Per ogni zona: da cosa ti protegge, quanto spesso, un test rapido e consigli pratici. Spunta quello che fai: resta salvato.'} aside={<span className="os-led-chip" style={{ color: LED_TEAL, borderColor: `${LED_TEAL}33` }}>{coveredRegions.length}/{Object.keys(preventionData).length}</span>} />
-                <div className="mb-4" data-rv="">
-                  <BodyDiagram
-                    onSelectRegion={openZone}
-                    tone="teal"
-                    labels={regionLabels}
-                    isEN={isEN}
-                    title={isEN ? 'Pick an area to strengthen' : 'Scegli la zona da rinforzare'}
-                    caption={preventionDoneCount > 0 ? (isEN ? `${preventionDoneCount} done` : `${preventionDoneCount} fatti`) : null}
-                  />
-                </div>
+                <SectionTitle id="prev-zones" title={isEN ? 'Prevention exercises' : 'Esercizi di prevenzione'} hint={isEN ? 'Each area: what it protects you from and the exercises to tick.' : 'Ogni zona: da cosa ti protegge e gli esercizi da spuntare.'} aside={<span className="os-led-chip" style={{ color: LED_TEAL, borderColor: `${LED_TEAL}33` }}>{coveredRegions.length}/{Object.keys(preventionData).length}</span>} />
                 <div className="grid grid-cols-2 gap-2.5 mb-2">
                   {Object.entries(preventionData).map(([key, data]) => {
                     const regionProgress = preventionProgress[key] || {};
@@ -9887,6 +9789,21 @@ export default function Offside() {
                   <button onClick={skipDate} style={{ color: colors.mutedInk }} className="os-focus text-xs underline hover:opacity-70 mt-2.5 block">{isEN ? 'I\'d rather not say' : 'Preferisco non specificarla'}</button>
                 </div>
 
+                <div data-rv="" className="os-panel p-4 mb-4">
+                  <StepHeading n={3} done={!!injuryRecurrence[selectedInjury]} title={isEN ? 'Is it the first time?' : 'È la prima volta che ti succede?'} hint={isEN ? 'If it happened before, the return needs more caution.' : 'Se è già successo, il rientro va fatto con più prudenza.'} />
+                  <div className="flex gap-2">
+                    {[{ key: 'prima', label: isEN ? 'First time' : 'Prima volta' }, { key: 'recidiva', label: isEN ? 'Happened before' : 'Già successo prima' }].map((opt) => {
+                      const on = injuryRecurrence[selectedInjury] === opt.key;
+                      return (
+                        <button aria-pressed={on} key={opt.key} onClick={() => { haptic(8); const next = { ...injuryRecurrence, [selectedInjury]: opt.key }; setInjuryRecurrence(next); persist(snapshot({ injuryRecurrence: next })); }} style={{ background: on ? 'rgba(125,255,168,0.16)' : 'rgba(255,255,255,0.04)', color: on ? LED_GREEN : colors.ink, border: `1px solid ${on ? LED_GREEN + '88' : 'rgba(255,255,255,0.1)'}` }} className="os-focus os-press flex-1 rounded-xl py-3 text-sm font-semibold">{opt.label}</button>
+                      );
+                    })}
+                  </div>
+                  {injuryRecurrence[selectedInjury] === 'recidiva' && (
+                    <p style={{ color: colors.mutedInk }} className="text-xs leading-relaxed mt-2.5 os-fadein">{isEN ? 'A repeat injury is worth extra caution on the return-to-play criteria, and a chat with a professional if it keeps happening.' : 'Un infortunio che si ripete merita più attenzione sui criteri di rientro, e magari una parola con un professionista se continua a succedere.'}</p>
+                  )}
+                </div>
+
                 <button onClick={skipDate} className="os-focus os-btn os-btn-primary w-full py-4 text-[14px] uppercase tracking-wide">
                   {isEN ? 'Go to my recovery' : 'Vai al mio percorso'}<ArrowRight size={17} />
                   <span className="os-sheen" aria-hidden="true" />
@@ -9894,20 +9811,6 @@ export default function Offside() {
                 {!currentDate && <p style={{ color: colors.mutedInk }} className="text-[11.5px] text-center mt-2.5">{isEN ? 'You can add the date later too, with the pencil on your plan.' : 'Puoi aggiungere la data anche dopo, con la matita nel percorso.'}</p>}
 
                 <SectionTitle className="mt-9" title={isEN ? 'For a more precise plan' : 'Per un percorso più preciso'} hint={isEN ? 'Optional. Not needed to start: open only what you need.' : 'Facoltativo. Non servono per iniziare: apri solo quello che ti serve.'} />
-                <SetupSection id="recidiva" currentSection={setupSection} onToggle={setSetupSection} icon={RotateCcw} label={isEN ? 'First time?' : 'Prima volta?'} badge={injuryRecurrence[selectedInjury] && <CheckCircle2 size={16} color={LED_GREEN} weight="fill" className="mr-1" />}>
-                  <div className="flex gap-2 mb-2.5">
-                    {[{ key: 'prima', label: isEN ? 'First time' : 'Prima volta' }, { key: 'recidiva', label: isEN ? 'Happened before' : 'Già successo prima' }].map((opt) => {
-                      const on = injuryRecurrence[selectedInjury] === opt.key;
-                      return (
-                        <button aria-pressed={on} key={opt.key} onClick={() => { const next = { ...injuryRecurrence, [selectedInjury]: opt.key }; setInjuryRecurrence(next); persist(snapshot({ injuryRecurrence: next })); }} style={{ background: on ? 'rgba(125,255,168,0.16)' : 'rgba(255,255,255,0.04)', color: on ? LED_GREEN : colors.ink, border: `1px solid ${on ? LED_GREEN + '88' : 'rgba(255,255,255,0.1)'}` }} className="os-focus os-press flex-1 rounded-xl py-2.5 text-sm font-semibold">{opt.label}</button>
-                      );
-                    })}
-                  </div>
-                  {injuryRecurrence[selectedInjury] === 'recidiva' && (
-                    <p style={{ color: colors.mutedInk }} className="text-xs leading-relaxed os-fadein">{isEN ? 'A repeat injury is worth extra caution on the return-to-play criteria, and a chat with a professional if it keeps happening.' : 'Un infortunio che si ripete merita più attenzione sui criteri di rientro, e magari una parola con un professionista se continua a succedere.'}</p>
-                  )}
-                </SetupSection>
-
                 <SetupSection id="fasi" currentSection={setupSection} onToggle={setSetupSection} icon={Activity} label={isEN ? 'Phases and progression' : 'Fasi e decorso'}>
                   <p style={{ color: colors.mutedInk }} className="text-[11.5px] leading-relaxed mb-2.5">{isEN ? 'Tap the phase that matches where you actually are — useful if you\'re starting the app partway through recovery.' : 'Tocca la fase che corrisponde a dove sei davvero — utile se inizi a usare l\'app a metà del recupero.'}</p>
                   <div className="space-y-2">
@@ -10006,7 +9909,7 @@ export default function Offside() {
                       </button>
                     </div>
                   ) : (
-                    <p style={{ color: colors.mutedInk }} className="text-xs leading-relaxed">{isEN ? 'Find your full printable summary (with charts and role-specific training) in the Percorso tab, once you start tracking.' : 'Trovi il riepilogo completo stampabile (con grafici e allenamento per ruolo) nella scheda Percorso, una volta iniziato a tracciare.'}</p>
+                    <p style={{ color: colors.mutedInk }} className="text-xs leading-relaxed">{isEN ? 'Find your full printable summary (with charts and role-specific training) in your recovery (Injury tab), once you start tracking.' : 'Trovi il riepilogo completo stampabile (con grafici e allenamento per ruolo) nel tuo percorso (scheda Infortunio), una volta iniziato a tracciare.'}</p>
                   )}
                 </SetupSection>
               </div>
@@ -10046,7 +9949,6 @@ export default function Offside() {
                 </div>
 
                 <div className="mb-4">{renderRedFlagsBar()}</div>
-                <div className="mb-4 -mt-1.5">{renderSourcesBar(selectedInjury)}</div>
 
                 <div className="os-seg-sticky -mx-5 sm:-mx-8 px-5 sm:px-8 pt-2 pb-3 mb-3" style={{ background: 'linear-gradient(180deg, rgba(4,10,7,0.92) 0%, rgba(4,10,7,0.92) 72%, rgba(4,10,7,0) 100%)' }}>
                   <Segmented
@@ -10080,12 +9982,18 @@ export default function Offside() {
                   </>
                 ) : (
                   <>
+                    <div data-rv="" id="sez-piano" className="os-panel p-4 mb-7" style={{ borderColor: completedCount === phase.exercises.length && phase.exercises.length > 0 ? `${LED_GREEN}66` : undefined }}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h2 style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.015em' }} className="text-[20px] font-bold leading-tight">{isEN ? "Today's session" : 'Allenamento di oggi'}</h2>
+                          <p style={{ color: colors.mutedInk }} className="text-[12.5px] mt-0.5">{isEN ? `Phase ${activePhase + 1} · ${phase.exercises.length} exercises` : `Fase ${activePhase + 1} · ${phase.exercises.length} esercizi`}</p>
+                        </div>
+                        <span style={{ fontFamily: BEBAS, color: completedCount ? LED_GREEN : colors.mutedInk, textShadow: completedCount ? `0 0 12px ${LED_GREEN}77` : 'none' }} className="text-[34px] leading-none os-tabular flex-shrink-0"><CountUp value={completedCount} />/{phase.exercises.length}</span>
+                      </div>
                     {currentDate && (
-                      <div data-rv="" id="sez-piano" className="os-panel p-4 mb-4">
-                        <h2 style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.015em' }} className="flex items-center gap-2 text-[20px] font-bold leading-tight">
-                          <TrafficSignal size={19} color={LED_GREEN} />{isEN ? 'Today\'s plan' : 'Piano di oggi'}
-                        </h2>
-                        <p style={{ color: colors.mutedInk }} className="text-[12.5px] mt-0.5 mb-3.5">{isEN ? 'Before you start, log how you feel. The light tells you how to train today.' : 'Prima di iniziare, segna come stai. Il semaforo ti dice come allenarti oggi.'}</p>
+                      <div className="mt-4 pt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+                        <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="flex items-center gap-2 text-[14.5px] font-bold"><TrafficSignal size={16} color={LED_GREEN} />{isEN ? 'Before you start: how do you feel?' : 'Prima di iniziare: come stai?'}</p>
+                        <p style={{ color: colors.mutedInk }} className="text-[12px] mt-0.5 mb-3">{isEN ? 'The light tells you how to train today.' : 'Il semaforo ti dice come allenarti oggi.'}</p>
                         <PainCheck entry={todayEntry} onPain={setTodayPain} onFlag={toggleTodayFlag} isEN={isEN} />
                         <LightCard light={todayLight} isEN={isEN} onSources={() => openSources('g:pain')} />
                         {todayLight && premiumUnlocked && <PlanCounts counts={planCounts(todayLight, phase.exercises)} isEN={isEN} />}
@@ -10101,14 +10009,7 @@ export default function Offside() {
                         )}
                       </div>
                     )}
-                    <div data-rv="" className="os-panel p-4 mb-4" style={{ borderColor: completedCount === phase.exercises.length && phase.exercises.length > 0 ? `${LED_GREEN}66` : undefined }}>
-                      <div className="flex items-start justify-between gap-3 mb-3">
-                        <div className="min-w-0">
-                          <h2 style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.015em' }} className="text-[20px] font-bold leading-tight">{isEN ? "Today's session" : 'Allenamento di oggi'}</h2>
-                          <p style={{ color: colors.mutedInk }} className="text-[12.5px] mt-0.5">{isEN ? `Phase ${activePhase + 1} · ${phase.exercises.length} exercises` : `Fase ${activePhase + 1} · ${phase.exercises.length} esercizi`}</p>
-                        </div>
-                        <span style={{ fontFamily: BEBAS, color: completedCount ? LED_GREEN : colors.mutedInk, textShadow: completedCount ? `0 0 12px ${LED_GREEN}77` : 'none' }} className="text-[34px] leading-none os-tabular flex-shrink-0"><CountUp value={completedCount} />/{phase.exercises.length}</span>
-                      </div>
+                      <div className="mt-4 pt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
                       <DrillProgress doneFlags={phase.exercises.map((_, i) => !!phaseProgress[i])} isEN={isEN} showCount={false} />
                       <button
                         onClick={() => { const firstOpen = phase.exercises.findIndex((_, i) => !phaseProgress[i]); openSession('recovery', { start: firstOpen >= 0 ? firstOpen : 0 }); }}
@@ -10119,62 +10020,11 @@ export default function Offside() {
                         <span className="os-sheen" aria-hidden="true" />
                       </button>
                       <p style={{ color: colors.mutedInk }} className="text-[11.5px] text-center mt-2.5">{isEN ? 'Adjust them to how your body responds, don\'t push through sharp pain.' : 'Adattali a come risponde il tuo corpo, non forzare sul dolore acuto.'}</p>
-                    </div>
-
-                    <div data-rv="" id="sez-oggi" className="os-panel p-4 mb-7 scroll-mt-4" style={todayEntry.done ? { background: 'linear-gradient(180deg, rgba(52,201,122,0.2), rgba(52,201,122,0.05))', borderColor: `${LED_GREEN}66` } : undefined}>
-                      {!currentDate ? (
-                        <button onClick={() => setEditingSetup(true)} className="os-focus w-full flex items-center justify-between gap-2 rounded-lg">
-                          <span style={{ color: LED_GREEN }} className="text-sm font-semibold text-left">{isEN ? 'Add a date to start tracking daily sessions' : 'Aggiungi una data per iniziare a tracciare le sessioni'}</span>
-                          <ChevronRight size={16} color={LED_GREEN} />
-                        </button>
-                      ) : (
-                        <>
-                          <div className="flex items-center justify-between mb-1">
-                            <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[15px] font-bold">{isEN ? 'Day' : 'Giorno'} {dayCount} · {todayLabelCap}</span>
-                            {streak.count > 0 && (
-                              <span style={{ fontFamily: BEBAS, color: '#FFD9A0', textShadow: '0 0 10px rgba(255,217,160,0.5)' }} className="flex items-center gap-1 text-[20px] leading-none os-tabular">
-                                <Flame size={16} weight="fill" />{streak.count}
-                              </span>
-                            )}
-                          </div>
-                          <p style={{ color: colors.mutedInk }} className="text-[12px] mb-3">{isEN ? 'Log how you feel, then tick the session to keep your streak alive.' : 'Segna come ti senti, poi spunta la sessione: tiene viva la serie.'}</p>
-                          {streak.graceUsed && (
-                            <p style={{ color: colors.mutedInk }} className="flex items-start gap-1.5 text-[11.5px] mb-3 -mt-1"><Snowflake size={12} className="mt-0.5 flex-shrink-0" color={LED_TEAL} />{isEN ? 'One missed day doesn\'t break your streak: you picked up where you left off.' : 'Un giorno saltato non rompe la serie: hai ripreso da dove avevi lasciato.'}</p>
-                          )}
-                          <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Feeling' : 'Come va'}</p>
-                          <Segmented items={feelingOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.feeling || null} onChange={setTodayFeeling} role="radiogroup" ariaLabel={isEN ? 'Feeling' : 'Come va'} size="sm" className={`mb-3 ${todayEntry.feeling ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={todayEntry.feeling === 'male' ? colors.red : todayEntry.feeling === 'cosi' ? colors.orange : LED_GREEN} />
-                          <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Stiffness' : 'Rigidità'}</p>
-                          <Segmented items={stiffnessOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.stiffness || null} onChange={setTodayStiffness} role="radiogroup" ariaLabel={isEN ? 'Stiffness' : 'Rigidità'} size="sm" className={`mb-3 ${todayEntry.stiffness ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={colors.orange} />
-
-                          {todayEntry.feeling === 'male' && (
-                            <p style={{ color: '#FFD0CB' }} className="text-[12px] mb-3 leading-relaxed os-fadein">
-                              {isEN ? 'Take it easy today — review the warning signs above if the pain feels different than usual.' : 'Vacci piano oggi — rivedi i segnali d\'allarme in alto se il dolore ti sembra diverso dal solito.'}
-                            </p>
-                          )}
-
-                          <button
-                            onClick={toggleToday}
-                            aria-pressed={!!todayEntry.done}
-                            className={`os-focus os-btn w-full py-3.5 text-[13px] uppercase tracking-wide ${todayEntry.done ? 'os-btn-dark' : 'os-btn-ghost'}`}
-                            style={todayEntry.done ? { color: LED_GREEN, borderColor: `${LED_GREEN}66` } : { borderColor: `${LED_GREEN}55`, color: LED_GREEN }}
-                          >
-                            {todayEntry.done ? <CheckCircle2 size={18} weight="fill" className="os-check-pop" /> : <Circle size={18} />}
-                            {todayEntry.done ? (isEN ? 'Today\'s session completed' : 'Sessione di oggi completata') : (isEN ? 'Mark today\'s session as done' : 'Segna sessione di oggi come fatta')}
-                          </button>
-
-                          <button
-                            onClick={() => { trackEvent('calendar_reminders_downloaded'); downloadRecoveryReminders(isEN); }}
-                            style={{ color: colors.mutedInk }}
-                            className="os-focus w-full flex items-center justify-center gap-1.5 pt-3 text-[11.5px] font-medium hover:text-white transition-colors"
-                          >
-                            <CalendarPlus size={13} />{isEN ? 'Add daily reminders to your calendar' : 'Aggiungi promemoria giornalieri al calendario'}
-                          </button>
-                        </>
-                      )}
+                      </div>
                     </div>
 
                     <SectionTitle id="sez-esercizi" title={isEN ? 'Exercises for this phase' : 'Gli esercizi di questa fase'} aside={<span style={{ fontFamily: BEBAS, color: LED_GREEN }} className="text-[18px] leading-none os-tabular">{completedCount}/{phase.exercises.length}</span>} />
-                    <div className="space-y-2.5">
+                    <div className="os-panel-flat overflow-hidden divide-y divide-white/[0.07]">
                       {phase.exercises.map((ex, i) => {
                         const exKey = `${activePhase}-${i}`;
                         const isVideoOpen = activeVideo === exKey;
@@ -10192,6 +10042,7 @@ export default function Offside() {
                               isEN={isEN}
                               mode={planModeFor(ex)}
                               levels={levelsProp}
+                              row
                             />
                           </div>
                         );
@@ -10249,6 +10100,57 @@ export default function Offside() {
                         </div>
                       )
                     )}
+                    <div data-rv="" id="sez-oggi" className="os-panel p-4 mt-7 scroll-mt-4" style={todayEntry.done ? { background: 'linear-gradient(180deg, rgba(52,201,122,0.2), rgba(52,201,122,0.05))', borderColor: `${LED_GREEN}66` } : undefined}>
+                      {!currentDate ? (
+                        <button onClick={() => setEditingSetup(true)} className="os-focus w-full flex items-center justify-between gap-2 rounded-lg">
+                          <span style={{ color: LED_GREEN }} className="text-sm font-semibold text-left">{isEN ? 'Add a date to start tracking daily sessions' : 'Aggiungi una data per iniziare a tracciare le sessioni'}</span>
+                          <ChevronRight size={16} color={LED_GREEN} />
+                        </button>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-between mb-1">
+                            <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[16px] font-bold">{isEN ? 'How did it go today?' : 'Com\'è andata oggi?'} <span style={{ color: colors.mutedInk }} className="text-[12px] font-semibold">· {isEN ? 'Day' : 'Giorno'} {dayCount}</span></span>
+                            {streak.count > 0 && (
+                              <span style={{ fontFamily: BEBAS, color: '#FFD9A0', textShadow: '0 0 10px rgba(255,217,160,0.5)' }} className="flex items-center gap-1 text-[20px] leading-none os-tabular">
+                                <Flame size={16} weight="fill" />{streak.count}
+                              </span>
+                            )}
+                          </div>
+                          <p style={{ color: colors.mutedInk }} className="text-[12px] mb-3">{isEN ? 'Log how you feel, then tick the session to keep your streak alive.' : 'Segna come ti senti, poi spunta la sessione: tiene viva la serie.'}</p>
+                          {streak.graceUsed && (
+                            <p style={{ color: colors.mutedInk }} className="flex items-start gap-1.5 text-[11.5px] mb-3 -mt-1"><Snowflake size={12} className="mt-0.5 flex-shrink-0" color={LED_TEAL} />{isEN ? 'One missed day doesn\'t break your streak: you picked up where you left off.' : 'Un giorno saltato non rompe la serie: hai ripreso da dove avevi lasciato.'}</p>
+                          )}
+                          <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Feeling' : 'Come va'}</p>
+                          <Segmented items={feelingOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.feeling || null} onChange={setTodayFeeling} role="radiogroup" ariaLabel={isEN ? 'Feeling' : 'Come va'} size="sm" className={`mb-3 ${todayEntry.feeling ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={todayEntry.feeling === 'male' ? colors.red : todayEntry.feeling === 'cosi' ? colors.orange : LED_GREEN} />
+                          <p className="os-label mb-1.5" style={{ color: colors.mutedInk }}>{isEN ? 'Stiffness' : 'Rigidità'}</p>
+                          <Segmented items={stiffnessOptions.map((o) => ({ key: o.key, label: o.label }))} value={todayEntry.stiffness || null} onChange={setTodayStiffness} role="radiogroup" ariaLabel={isEN ? 'Stiffness' : 'Rigidità'} size="sm" className={`mb-3 ${todayEntry.stiffness ? '' : '[&_.os-seg-ind]:opacity-0'}`} led={colors.orange} />
+
+                          {todayEntry.feeling === 'male' && (
+                            <p style={{ color: '#FFD0CB' }} className="text-[12px] mb-3 leading-relaxed os-fadein">
+                              {isEN ? 'Take it easy today — review the warning signs above if the pain feels different than usual.' : 'Vacci piano oggi — rivedi i segnali d\'allarme in alto se il dolore ti sembra diverso dal solito.'}
+                            </p>
+                          )}
+
+                          <button
+                            onClick={toggleToday}
+                            aria-pressed={!!todayEntry.done}
+                            className={`os-focus os-btn w-full py-3.5 text-[13px] uppercase tracking-wide ${todayEntry.done ? 'os-btn-dark' : 'os-btn-ghost'}`}
+                            style={todayEntry.done ? { color: LED_GREEN, borderColor: `${LED_GREEN}66` } : { borderColor: `${LED_GREEN}55`, color: LED_GREEN }}
+                          >
+                            {todayEntry.done ? <CheckCircle2 size={18} weight="fill" className="os-check-pop" /> : <Circle size={18} />}
+                            {todayEntry.done ? (isEN ? 'Today\'s session completed' : 'Sessione di oggi completata') : (isEN ? 'Mark today\'s session as done' : 'Segna sessione di oggi come fatta')}
+                          </button>
+
+                          <button
+                            onClick={() => { trackEvent('calendar_reminders_downloaded'); downloadRecoveryReminders(isEN); }}
+                            style={{ color: colors.mutedInk }}
+                            className="os-focus w-full flex items-center justify-center gap-1.5 pt-3 text-[11.5px] font-medium hover:text-white transition-colors"
+                          >
+                            <CalendarPlus size={13} />{isEN ? 'Add daily reminders to your calendar' : 'Aggiungi promemoria giornalieri al calendario'}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </>
                 ))}
 
@@ -10477,6 +10379,9 @@ export default function Offside() {
                     </>
                   );
                 })()}
+
+                {/* Le fonti in fondo, non in cima: in cima resta solo quello che serve per allenarsi. */}
+                <div className="mt-6">{renderSourcesBar(selectedInjury)}</div>
                 </div>
               </>
             )}
@@ -10509,7 +10414,7 @@ export default function Offside() {
           </div>
         </div>
       )}
-      {!isTeamScreen && <div inert={overlayOpen}><BottomNav screen={screen} isEN={isEN} onNavigate={handleBottomNav} /></div>}
+      {!isTeamScreen && <div inert={overlayOpen}><BottomNav screen={screen} regionsTab={regionsTab} isEN={isEN} onNavigate={handleBottomNav} /></div>}
 
       <Sheet
         open={deleteTeamOpen && screen === 'teamDashboard'}

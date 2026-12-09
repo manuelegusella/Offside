@@ -47,11 +47,15 @@ export const WATCH = {
   hipflexor: { add: 26, notes: [
     { it: 'Dopo un problema all\'inguine il rischio di rifarsi male allo stesso modo è 2-3 volte più alto la stagione dopo.', en: 'After a groin injury the risk of the same injury is 2-3 times higher the following season.', src: 'hagglund2006' } ] },
   piriformis: { add: 14, notes: [GENERAL] },
-  trochanteric: { add: 14, notes: [GENERAL] },
-  knee: { add: 18, notes: [GENERAL] },
-  patellar: { add: 16, notes: [GENERAL] },
+  trochanteric: { add: 14, notes: [GENERAL],
+    fix: { it: 'Educazione sul carico ed esercizi per i glutei: in uno studio sono andati meglio dell\'infiltrazione e dell\'attesa.', en: 'Load education and glute exercises: in one trial they did better than an injection or waiting.', src: 'gluteal' } },
+  knee: { add: 18, notes: [GENERAL],
+    fix: { it: 'Esercizi per anca e ginocchio insieme: è il trattamento con più prove per il dolore femoro-rotuleo.', en: 'Hip and knee exercises together: the treatment with the most evidence for patellofemoral pain.', src: 'pfpCpg' } },
+  patellar: { add: 16, notes: [GENERAL],
+    fix: { it: 'Carico graduale sul tendine: prima esercizi lenti e pesanti, i salti solo quando il dolore del giorno dopo non sale.', en: 'Gradual tendon loading: slow heavy exercises first, jumps only when the next-day pain does not rise.', src: 'patellar' } },
   itband: { add: 14, notes: [GENERAL] },
-  osgood: { add: 10, notes: [GENERAL] },
+  osgood: { add: 10, notes: [GENERAL],
+    fix: { it: 'Lo schema studiato: dosare l\'attività in base al dolore e rinforzare il ginocchio in modo graduale.', en: 'The approach studied: adjust activity to pain and strengthen the knee gradually.', src: 'osgoodRathleff' } },
   mcl: { add: 32, notes: [
     { it: 'Dopo un trauma al ginocchio il rischio di un nuovo trauma uguale è 2-3 volte più alto la stagione dopo.', en: 'After a knee joint trauma the risk of the same injury is 2-3 times higher the following season.', src: 'hagglund2006' } ] },
   lcl: { add: 30, notes: [
@@ -64,17 +68,21 @@ export const WATCH = {
     fix: { it: 'Programmi di prevenzione per ginocchio e crociato: atterraggi, cambi di direzione, forza.', en: 'Knee and ACL prevention programmes: landing, cutting and strength work.', src: 'aclPrev' } },
   ankle: { add: 32, notes: [
     { it: 'Dopo una distorsione le ricadute sono frequenti e una parte importante sviluppa instabilità cronica della caviglia.', en: 'After a sprain recurrences are common and a large share develops chronic ankle instability.', src: 'gribble2016' } ] },
-  achilles: { add: 20, notes: [GENERAL] },
+  achilles: { add: 20, notes: [GENERAL],
+    fix: { it: 'Il trattamento con più prove è il carico: esercizi di forza per il polpaccio, anche eccentrici.', en: 'The treatment with the most evidence is loading: calf strength exercises, eccentric ones included.', src: 'achillesCpg' } },
   achilles_rupture: { add: 24, notes: [GENERAL] },
-  plantarfasciitis: { add: 12, notes: [GENERAL] },
+  plantarfasciitis: { add: 12, notes: [GENERAL],
+    fix: { it: 'Sollevamenti sui talloni lenti e con carico: in uno studio, a 3 mesi, meno dolore rispetto allo stretching.', en: 'Slow, loaded heel raises: in one trial, less pain at 3 months than stretching.', src: 'plantarRct' } },
   blisters: { add: 0, notes: [] },
   calf: { add: 34, rel: [{ zone: 'thigh', add: 10 }], notes: [
     { it: 'Uno stiramento al polpaccio già avuto e l\'età sono i due fattori più legati a un nuovo strappo.', en: 'A previous calf strain and age are the two factors most linked to a new one.', src: 'green2017' },
     { it: 'Dopo il polpaccio sale anche il rischio di stiramento al flessore: 1,5 volte.', en: 'After a calf strain the risk of a hamstring strain also rises: 1.5 times.', src: 'green2020' } ] },
   shinsplints: { add: 16, notes: [GENERAL] },
   cramps: { add: 4, notes: [] },
-  lowback: { add: 24, notes: [GENERAL] },
-  shoulder_impingement: { add: 20, notes: [GENERAL] },
+  lowback: { add: 24, notes: [GENERAL],
+    fix: { it: 'Restare attivi aiuta più del riposo; per il mal di schiena che dura, la base è l\'esercizio.', en: 'Staying active helps more than rest; for back pain that lasts, exercise is the foundation.', src: 'lbpLancet' } },
+  shoulder_impingement: { add: 20, notes: [GENERAL],
+    fix: { it: 'La prima scelta sono gli esercizi, per cuffia dei rotatori e scapola.', en: 'Exercise comes first, for the rotator cuff and shoulder blade.', src: 'shoulderPieters' } },
   ac_joint: { add: 20, notes: [GENERAL] },
   bicep_tendinopathy: { add: 16, notes: [GENERAL] },
   wrist_sprain: { add: 14, notes: [GENERAL] },
@@ -188,7 +196,7 @@ export function computeShield(data) {
     for (const n of w.notes) why(z, { t: tx(n, isEN), src: n.src });
     for (const r of w.rel || []) { const n = w.notes.find((x) => x.src === 'green2020'); if (n) why(r.zone, { t: tx(n, isEN), src: n.src }); }
     watch.push({ id: h.id, key: h.key, zone: z, label, side: h.side, when: tx(when, isEN), times: h.times || 1, surgery: !!h.surgery,
-      notes: w.notes.map((n) => ({ t: tx(n, isEN), src: n.src })), fix: w.fix ? { t: tx(w.fix, isEN), src: w.fix.src } : null });
+      notes: w.notes.map((n) => ({ t: tx(n, isEN), src: n.src, gen: n === GENERAL })), fix: w.fix ? { t: tx(w.fix, isEN), src: w.fix.src } : null });
   }
 
   // 3 · carico e fatica dai check-in
