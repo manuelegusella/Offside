@@ -3,6 +3,8 @@ import { flushSync } from 'react-dom';
 import { IS_NATIVE, apiUrl } from './platform.js';
 import { SOURCES, GENERAL_SOURCE_GROUPS, INJURY_SOURCES, SOURCE_KIND_LABELS, SOURCES_CHECKED_ON } from './sources.js';
 import { loadPremiumOffer, hasPremiumEntitlement, buyPremium, restorePremiumPurchases, setCustomerProfile } from './purchases.js';
+import { prefetchShieldModel } from './shieldModel.js';
+import { demoFor } from './exercise3d/match.js';
 import { computeShield, HISTORY_EXTRA, HISTORY_SKIP, WATCH, WHEN_OPTIONS, SIDE_OPTIONS, SIDED as SHIELD_SIDED, KIT_FLAGS, KIT_COLORS, DEFAULT_KIT, whenFromDate } from './shield.js';
 import { FREE_PHASES, deriveLegacyInjuries, painZone, painLight, LIGHT_COPY, FLAG_COPY, todayMode, planCounts, MODE_COPY, classifyExercise, LEVELS_COPY, levelsFor } from './premiumPlan.js';
 import { remindersSupported, reminderPermission, scheduleDailyReminder, cancelDailyReminder, REMINDER_COPY } from './notifications.js';
@@ -40,7 +42,22 @@ const APP_STORE_URL = 'https://apps.apple.com/it/app/offside/id6826790586';
 const IS_IOS_WEB = !IS_NATIVE && typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 // Mesi dell'offerta introduttiva (es. 3 x 1 mese = 3). 0 se Apple usa un'altra unità.
 const introMonths = (intro) => { if (!intro) return 0; const unit = intro.periodUnit === 'MONTH' ? 1 : intro.periodUnit === 'YEAR' ? 12 : 0; return unit * (intro.periodNumberOfUnits || 1) * (intro.cycles || 1); };
-const introSpan = (intro, isEN) => { const m = introMonths(intro); if (!m) return isEN ? 'for a limited time' : 'per un periodo limitato'; return isEN ? `for the first ${m} months` : `per i primi ${m} mesi`; };
+const introSpan = (intro, isEN) => {
+  if (intro && (intro.periodUnit === 'DAY' || intro.periodUnit === 'WEEK')) {
+    const d = (intro.periodNumberOfUnits || 1) * (intro.cycles || 1) * (intro.periodUnit === 'WEEK' ? 7 : 1);
+    return isEN ? `for the first ${d} days` : `per i primi ${d} giorni`;
+  }
+  const m = introMonths(intro); if (!m) return isEN ? 'for a limited time' : 'per un periodo limitato'; return isEN ? (m === 1 ? 'for the first month' : `for the first ${m} months`) : (m === 1 ? 'per il primo mese' : `per i primi ${m} mesi`);
+};
+// Prova gratuita di App Store (offerta introduttiva a 0 €): compare solo se è attiva su App Store Connect
+// e l'utente ne ha diritto (vedi purchases.js). trialLen → "7 giorni", "1 mese".
+const isTrial = (intro) => !!(intro && intro.free);
+const trialLen = (intro, isEN) => {
+  if (!intro) return '';
+  const n = (intro.periodNumberOfUnits || 1) * (intro.cycles || 1);
+  if (intro.periodUnit === 'DAY' || intro.periodUnit === 'WEEK') { const d = n * (intro.periodUnit === 'WEEK' ? 7 : 1); return isEN ? `${d} days` : `${d} giorni`; }
+  const m = introMonths(intro); return isEN ? (m === 1 ? '1 month' : `${m} months`) : (m === 1 ? '1 mese' : `${m} mesi`);
+};
 
 // Offside Squadre: i pagamenti partono dal server (api/team.js, legati alla squadra e non all'email)
 // e i prezzi stanno in un posto solo, api/_lib/teamPlans.js, condiviso con il server.
@@ -113,9 +130,7 @@ const catVideoIds = {
   hold: 'MWs2TaDWQVQ',      // Ask Doctor Jo — Knee & Hip Isometric Exercises
 };
 const catLabelsIT = { balance: 'Equilibrio', strength: 'Rinforzo', stretch: 'Mobilità', run: 'Corsa/agilità', hold: 'Tenuta isometrica', rest: 'Scarico' };
-const catLabelsEN = { balance: 'Balance', strength: 'Strength', stretch: 'Mobility', run: 'Running/agility', hold: 'Isometric hold', rest: 'Offload' };
 const mechanismLabelsIT = { acute: 'Trauma improvviso', overuse: 'Da sovraccarico', contact: 'Da contatto' };
-const mechanismLabelsEN = { acute: 'Sudden trauma', overuse: 'Overuse', contact: 'Contact' };
 const formCuesIT = {
   balance: ['Sguardo fisso in avanti, non guardare giù', 'Ginocchio leggermente piegato, non bloccato', 'Se perdi l\'equilibrio, tocca terra e riparti — fa parte dell\'esercizio'],
   strength: ['Movimento lento e controllato, soprattutto in discesa', 'Respira normalmente, non trattenere il fiato', 'Fermati se senti dolore acuto, non il normale fastidio muscolare'],
@@ -124,17 +139,8 @@ const formCuesIT = {
   hold: ['Contrai senza muovere l\'articolazione', 'Mantieni una respirazione regolare', 'Rilascia lentamente, non di scatto'],
   rest: ['Il movimento leggero spesso aiuta quanto il riposo assoluto', 'Ascolta il corpo: dolore acuto e fastidio normale sono segnali diversi'],
 };
-const formCuesEN = {
-  balance: ['Keep your eyes forward, not looking down', 'Knee slightly bent, not locked', 'If you lose balance, touch down and restart — that\'s part of the exercise'],
-  strength: ['Slow, controlled movement, especially on the way down', 'Breathe normally, don\'t hold your breath', 'Stop if you feel sharp pain, not normal muscle fatigue'],
-  stretch: ['Stretch until you feel tension, never pain', 'Hold the position still, don\'t bounce', 'Breathe slowly through the stretch'],
-  run: ['Start slower than you think you need to', 'Stop immediately if the pain changes in nature or intensity', 'Build up gradually, not all at once'],
-  hold: ['Contract without moving the joint', 'Keep your breathing steady', 'Release slowly, not suddenly'],
-  rest: ['Light movement often helps as much as full rest', 'Listen to your body: sharp pain and normal soreness are different signals'],
-};
 
 const severityLabelsIT = { lieve: 'Lieve', moderato: 'Moderato', severo: 'Severo' };
-const severityLabelsEN = { lieve: 'Mild', moderato: 'Moderate', severo: 'Severe' };
 // Dopo "gravità" (femminile): "gravità moderata", non "gravità moderato".
 const severityFemIT = { lieve: 'lieve', moderato: 'moderata', severo: 'severa' };
 const severityInfoIT = {
@@ -142,32 +148,17 @@ const severityInfoIT = {
   moderato: 'Dolore evidente, difficoltà a muoverti liberamente nei primi giorni. Gonfiore visibile.',
   severo: 'Dolore intenso, molta difficoltà o impossibilità a muoverti o appoggiare il peso. Gonfiore importante. Consigliata una valutazione professionale prima di iniziare da soli.',
 };
-const severityInfoEN = {
-  lieve: 'Mild pain, you can move and walk almost normally. Minimal or no swelling.',
-  moderato: 'Noticeable pain, trouble moving freely in the first few days. Visible swelling.',
-  severo: 'Intense pain, a lot of difficulty or inability to move or bear weight. Significant swelling. A professional assessment is recommended before starting on your own.',
-};
 
 const feelingOptionsIT = [
   { key: 'bene', label: 'Bene' },
   { key: 'cosi', label: 'Così così' },
   { key: 'male', label: 'Male' },
 ];
-const feelingOptionsEN = [
-  { key: 'bene', label: 'Good' },
-  { key: 'cosi', label: 'So-so' },
-  { key: 'male', label: 'Bad' },
-];
 
 const stiffnessOptionsIT = [
   { key: 'no', label: 'No' },
   { key: 'poca', label: 'Un po\'' },
   { key: 'si', label: 'Sì, tanta' },
-];
-const stiffnessOptionsEN = [
-  { key: 'no', label: 'No' },
-  { key: 'poca', label: 'A little' },
-  { key: 'si', label: 'Yes, a lot' },
 ];
 
 function dailyGuidanceIT(feeling, stiffness) {
@@ -1260,956 +1251,6 @@ const injuriesDataIT = {
     ],
   },
 };
-const injuriesDataEN = {
-  ankle: {
-    relatedInjuries: ['calf', 'knee'], relatedReason: 'An unstable ankle makes the calf and knee work harder to compensate for balance.',
-    label: 'Ankle sprain', subtitle: 'Ankle ligaments', icon: Footprints, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [4, 10], totalEstimateDays: 21 },
-      moderato: { dayThresholds: [7, 21], totalEstimateDays: 42 },
-      severo: { dayThresholds: [14, 45], totalEstimateDays: 140 },
-    },
-    phases: [
-      { name: 'Protection', why: 'In the first few days the ligament is inflamed. The goal is to protect the tissue and reduce swelling, not to actively rehab it yet.',
-        exercises: [
-          { text: 'Ankle alphabet: draw the letters by moving your foot, no weight-bearing', cat: 'stretch' },
-          { text: 'Elevate the leg when possible', cat: 'rest' },
-          { text: 'Walk only within pain limits (crutches in the first days if needed)', cat: 'rest' },
-          { text: 'Light isometric contractions: push your foot against a fixed resistance (hold 20-30 seconds, 3-4 times)', cat: 'hold' },
-        ] },
-      { name: 'Active recovery', why: 'The ligament starts tolerating progressive load. Here the focus is strength and proprioception: the ankle\'s sense of balance, often the key factor in not getting hurt again.',
-        criteriaToAdvance: ['You can walk without an obvious limp', 'Swelling has clearly gone down compared to the first days'],
-        exercises: [
-          { text: 'Single-leg balance, 30 seconds (then eyes closed if comfortable)', cat: 'balance' },
-          { text: 'Resistance band work in all directions (2-3 sets of 12-15 per direction)', cat: 'strength' },
-          { text: 'Bodyweight calf raises (3 sets of 12-15, increase if pain-free)', cat: 'strength' },
-          { text: 'Walking on slightly unstable surfaces', cat: 'balance' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to running and kicking, the ankle needs to tolerate sudden loads and changes of direction without giving way.',
-        criteriaToAdvance: ['You can balance on one leg for 10+ seconds without pain', 'You can do calf raises without sharp pain'],
-        exercises: [
-          { text: 'Light straight-line running', cat: 'run' },
-          { text: 'Gradual changes of direction', cat: 'run' },
-          { text: 'Two-leg jumps, then single-leg', cat: 'strength' },
-          { text: 'Light dribbling before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  achilles: {
-    relatedInjuries: ['calf', 'plantarfasciitis'], relatedReason: 'The Achilles, calf, and plantar fascia share the same muscle-tendon system of the foot.',
-    label: 'Achilles tendinopathy', subtitle: 'Achilles tendon, often from overuse', icon: Anchor, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [10, 21], totalEstimateDays: 42 },
-      moderato: { dayThresholds: [21, 56], totalEstimateDays: 98 },
-      severo: { dayThresholds: [28, 84], totalEstimateDays: 240 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'Tendons respond poorly to total rest but get worse with excessive repeated load (jumps, sprints). The goal is finding the load level that\'s tolerated without pain that persists the next day.',
-        exercises: [
-          { text: 'Temporarily cut back on jumps, sprints, and stairs if they trigger lasting pain', cat: 'rest' },
-          { text: 'Walk normally if well tolerated', cat: 'rest' },
-          { text: 'Isometrics: rise slightly onto your toes and hold the position (30-45 seconds, 4-5 times)', cat: 'hold' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Eccentric strengthening (lengthening the tendon under load) has the strongest scientific evidence for tendons, but needs to be introduced gradually.',
-        criteriaToAdvance: ['You can walk normally with no pain at rest', 'Pain during daily activities stays mild'],
-        exercises: [
-          { text: 'Eccentric calf raises: rise on two legs, lower slowly on one (3 sets of 10-15)', cat: 'strength' },
-          { text: 'Gradually increase load and reps week by week', cat: 'strength' },
-          { text: 'Gentle calf stretching, without forcing it', cat: 'stretch' },
-        ] },
-      { name: 'Return to sport', why: 'Even without pain, the tendon might not yet be ready for repeated sprints and jumps: more than anywhere else, don\'t rush this stage.',
-        criteriaToAdvance: ['You can do two-leg calf raises without significant pain', 'Pain the day after training doesn\'t get worse'],
-        exercises: [
-          { text: 'Progressive running, calmly increasing distance and intensity', cat: 'run' },
-          { text: 'Jumps and changes of direction introduced last', cat: 'strength' },
-          { text: 'Return to full training only if stable and pain-free for 1-2 weeks', cat: 'run' },
-        ] },
-    ],
-  },
-  achilles_rupture: {
-    relatedInjuries: ['achilles', 'calf'], relatedReason: 'A neglected Achilles tendinopathy is among the main risk factors for a full rupture.',
-    label: 'Achilles tendon rupture', subtitle: 'Full or partial tear, often needs surgery', icon: Anchor, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [28, 70], totalEstimateDays: 120 },
-      moderato: { dayThresholds: [56, 140], totalEstimateDays: 210 },
-      severo: { dayThresholds: [70, 168], totalEstimateDays: 280 },
-    },
-    specialRedFlags: [
-      'You feel another "pop" or sudden give in the repaired leg during rehab',
-      'You can\'t rise onto your toes at all, even slightly, many weeks after the injury',
-      'You start feeling pain, stiffness, or swelling in the other Achilles tendon too',
-    ],
-    phases: [
-      { name: 'Protection', why: 'In the first weeks the repaired tendon (surgical or not) is fragile: the goal is to protect it while it starts healing, without fully immobilizing it.',
-        exercises: [
-          { text: 'Follow the exact weight-bearing timeline given by your surgeon or physio (often a boot/brace)', cat: 'rest' },
-          { text: 'Toe and knee mobility, without moving the ankle', cat: 'stretch' },
-          { text: 'Avoid any sudden movement or trip: re-rupture risk is highest in this exact phase', cat: 'rest' },
-        ] },
-      { name: 'Progressive load and symmetry', why: 'The tendon responds well to gradual, controlled loading. From here on, how the injured leg heals matters as much as how the other leg is protected: after a rupture, the "healthy" Achilles works harder to compensate and needs monitoring, not to be taken for granted.',
-        criteriaToAdvance: ['You can walk without a brace on flat ground, as advised by your professional', 'Swelling has clearly decreased'],
-        exercises: [
-          { text: 'Assisted two-leg calf raises, gradually increasing load on the injured leg', cat: 'strength' },
-          { text: 'Single-leg balance exercises (proprioception), not just strength — balance is lost as much as muscle is', cat: 'balance' },
-          { text: 'Count how many calf raises you can do on each leg separately, and compare: a marked imbalance is normal early on but should shrink over time', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Returning to the pitch takes not just strength but confidence in movement: fear of reusing the injured leg is common and real, and while it lingers it changes how you walk and run, quietly overloading the other leg.',
-        criteriaToAdvance: ['Calf raises on the injured leg are close to the other leg\'s count', 'You run, change direction, and jump without hesitation or pain'],
-        exercises: [
-          { text: 'Progressive running, starting in a straight line before changes of direction', cat: 'run' },
-          { text: 'Two-leg jumps first, then single-leg on both sides, comparing height/control', cat: 'strength' },
-          { text: 'Sport-specific movement simulations at increasing intensity', cat: 'run' },
-          { text: 'If fear of getting hurt again still affects your movement after months, talk to a professional: it\'s a real risk factor, not just a mental one', cat: 'rest' },
-        ] },
-    ],
-  },
-  knee: {
-    relatedInjuries: ['trochanteric', 'quad'], relatedReason: 'A weak hip, especially the glute medius, is among the most common causes of patellofemoral pain.',
-    label: 'Patellofemoral pain', subtitle: 'Pain at the front of the knee', icon: Target, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [10, 21], totalEstimateDays: 35 },
-      moderato: { dayThresholds: [21, 42], totalEstimateDays: 70 },
-      severo: { dayThresholds: [35, 84], totalEstimateDays: 200 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'This is often overuse rather than a single trauma. First you figure out which movements trigger the pain (jumps, stairs, deep squats) and reduce them, without stopping everything.',
-        exercises: [
-          { text: 'Temporarily cut back on jumps and stairs if they trigger pain', cat: 'rest' },
-          { text: 'Keep up well-tolerated activity (light cycling is often fine)', cat: 'rest' },
-          { text: 'Wall-sit isometric squat, short duration (20-30 seconds, 3-4 times)', cat: 'hold' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Strengthening BOTH the quadriceps and the hip/glutes is central — the hip is often overlooked but is highly relevant.',
-        criteriaToAdvance: ['You can go up/down stairs with mild or no pain', 'The wall-sit isometric doesn\'t trigger sharp pain'],
-        exercises: [
-          { text: 'Controlled squats, gradually increase depth (2-3 sets of 10-12)', cat: 'strength' },
-          { text: 'Shallow step-ups (2-3 sets of 10-12 per leg)', cat: 'strength' },
-          { text: 'Hip abductor and glute medius strengthening (2-3 sets of 15)', cat: 'strength' },
-          { text: 'Partial-range leg press if available (3 sets of 10-12)', cat: 'strength' },
-        ] },
-      { name: 'Return to sport', why: 'Jumps and changes of direction should be reintroduced gradually, keeping up the strengthening work even after the pain is gone to avoid relapse.',
-        criteriaToAdvance: ['You can do mid-depth squats without significant pain', 'No worsening of pain the day after training'],
-        exercises: [
-          { text: 'Controlled jumps and landings', cat: 'run' },
-          { text: 'Progressive changes of direction', cat: 'run' },
-          { text: 'Progressive running up to match intensity', cat: 'run' },
-        ] },
-    ],
-  },
-  mcl: {
-    relatedInjuries: ['lcl', 'meniscus'], relatedReason: 'The knee\'s ligaments and cartilage work together: a single trauma often involves more than one structure.',
-    label: 'MCL sprain', subtitle: 'Inner knee ligament', icon: ShieldCheck, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [5, 10], totalEstimateDays: 21 },
-      moderato: { dayThresholds: [10, 21], totalEstimateDays: 35 },
-      severo: { dayThresholds: [21, 42], totalEstimateDays: 84 },
-    },
-    phases: [
-      { name: 'Protection', why: 'The medial collateral ligament stabilizes the knee during sideways movement. In the first days it needs protecting from lateral stress.',
-        exercises: [
-          { text: 'Walk within pain limits, avoid twisting and sudden lateral movement', cat: 'rest' },
-          { text: 'Elevate the leg when possible', cat: 'rest' },
-          { text: 'Light isometric quad contractions (hold 20-30 seconds, 3-4 times)', cat: 'hold' },
-        ] },
-      { name: 'Active recovery', why: 'Movement and controlled load are reintroduced, without yet stressing the knee with significant lateral force.',
-        criteriaToAdvance: ['You can walk without a feeling of the knee giving way', 'Swelling has clearly gone down'],
-        exercises: [
-          { text: 'Controlled squats in a limited range (2-3 sets of 10)', cat: 'strength' },
-          { text: 'Quadriceps and hamstring strengthening (2-3 sets of 12)', cat: 'strength' },
-          { text: 'Single-leg balance, no twisting', cat: 'balance' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to tackles and changes of direction, the knee must tolerate lateral stress without giving way.',
-        criteriaToAdvance: ['You can squat without pain on the inner side of the knee', 'No instability felt during daily movement'],
-        exercises: [
-          { text: 'Progressive changes of direction, starting from wide angles', cat: 'run' },
-          { text: 'Running with controlled curves', cat: 'run' },
-          { text: 'Light contact and controlled tackles before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  patellar: {
-    relatedInjuries: ['quad', 'knee'], relatedReason: 'The patellar tendon is a continuation of the quadriceps: a weak quadriceps loads it directly.',
-    label: 'Patellar tendinopathy', subtitle: '"Jumper\'s knee"', icon: Disc, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [10, 21], totalEstimateDays: 42 },
-      moderato: { dayThresholds: [21, 49], totalEstimateDays: 90 },
-      severo: { dayThresholds: [28, 84], totalEstimateDays: 220 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'Like any tendon, the patellar tendon gets worse with repeated jumping but doesn\'t like total rest either. The goal is finding the activity level that leaves no pain the next day.',
-        exercises: [
-          { text: 'Temporarily cut back on jumps and stairs if they trigger lasting pain', cat: 'rest' },
-          { text: 'Keep up low-impact activity if tolerated (light cycling)', cat: 'rest' },
-          { text: 'Quad isometrics: wall-sit squat (30-45 seconds, 4-5 times)', cat: 'hold' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Quadriceps strengthening, especially with slow, controlled exercises, is central to getting the tendon to tolerate load again.',
-        criteriaToAdvance: ['Pain at rest is absent or minimal', 'The wall-sit isometric doesn\'t trigger sharp pain'],
-        exercises: [
-          { text: 'Slow, controlled squats, gradually increase load (3 sets of 8-10, lower slowly over 3-4 seconds)', cat: 'strength' },
-          { text: 'Partial-range leg extension if available (3 sets of 10-12)', cat: 'strength' },
-          { text: 'Controlled step-downs, lower slowly from a step (2-3 sets of 8-10 per leg)', cat: 'strength' },
-        ] },
-      { name: 'Return to sport', why: 'Jumps and landings should be reintroduced last: they\'re the movements that load the patellar tendon the most.',
-        criteriaToAdvance: ['You can do mid-depth squats without significant pain', 'No worsening of pain the day after'],
-        exercises: [
-          { text: 'Controlled two-leg jumps, then single-leg', cat: 'strength' },
-          { text: 'Progressive running', cat: 'run' },
-          { text: 'Full training only after 1-2 weeks stable and pain-free', cat: 'run' },
-        ] },
-    ],
-  },
-  meniscus: {
-    relatedInjuries: ['mcl', 'lcl'], relatedReason: 'Knee twists often involve the meniscus and the collateral ligaments together.',
-    label: 'Meniscus tear', subtitle: 'Knee cartilage, often from twisting', icon: Aperture, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [10, 21], totalEstimateDays: 42 },
-      moderato: { dayThresholds: [21, 49], totalEstimateDays: 90 },
-      severo: { dayThresholds: [35, 84], totalEstimateDays: 200 },
-    },
-    specialRedFlags: [
-      'The knee locks and you can\'t fully straighten it',
-      'The knee suddenly gives way during movement',
-      'You feel a repeated painful catch or click during movement',
-    ],
-    phases: [
-      { name: 'Load reduction', why: 'After a knee twist with possible meniscus involvement, the first days are for calming inflammation and avoiding movements that trigger pain.',
-        exercises: [
-          { text: 'Temporarily cut back on twisting, deep squats, and crouching', cat: 'rest' },
-          { text: 'Walk within pain limits', cat: 'rest' },
-          { text: 'Light isometric quad contractions (hold 20-30 seconds, 3-4 times)', cat: 'hold' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Strengthening the quadriceps and surrounding muscles helps stabilize the knee and better distribute load on the remaining cartilage.',
-        criteriaToAdvance: ['You can fully bend and straighten the knee without locking', 'No feeling of giving way during daily movement'],
-        exercises: [
-          { text: 'Controlled squats in a limited, pain-free range (2-3 sets of 10-12)', cat: 'strength' },
-          { text: 'Hamstring strengthening', cat: 'strength' },
-          { text: 'Single-leg balance', cat: 'balance' },
-        ] },
-      { name: 'Return to sport', why: 'Changes of direction and twisting should be reintroduced last: they\'re the movements that load the meniscus the most.',
-        criteriaToAdvance: ['You can do full squats without pain or locking', 'No swelling after more intense activity'],
-        exercises: [
-          { text: 'Progressive running', cat: 'run' },
-          { text: 'Gradual changes of direction', cat: 'run' },
-          { text: 'Controlled tackles and twisting before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  itband: {
-    relatedInjuries: ['trochanteric', 'knee'], relatedReason: 'The IT band connects the hip and knee: a weak glute overloads it along its whole length.',
-    label: 'IT band syndrome', subtitle: 'Outer knee pain, from overuse', icon: Ruler, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [10, 21], totalEstimateDays: 42 },
-      moderato: { dayThresholds: [21, 42], totalEstimateDays: 77 },
-      severo: { dayThresholds: [30, 70], totalEstimateDays: 160 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'The iliotibial band runs along the outside of the thigh down to the knee: overuse pain gets worse with repeated running, especially downhill.',
-        exercises: [
-          { text: 'Temporarily cut back on running, especially downhill, if it triggers lasting pain', cat: 'rest' },
-          { text: 'Replace with low-impact activity if tolerated (cycling with a high saddle)', cat: 'rest' },
-          { text: 'Light massage or foam roller on the outer thigh, if available', cat: 'stretch' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Hip strengthening, especially the glute medius, is central: weakness here is among the most common causes of this type of pain.',
-        criteriaToAdvance: ['You can walk without pain on the outer side of the knee', 'Light flat running doesn\'t trigger sharp pain'],
-        exercises: [
-          { text: 'Glute medius strengthening: clamshells or lateral raises (2-3 sets of 15)', cat: 'strength' },
-          { text: 'Controlled single-leg squat, limited range (2-3 sets of 8-10)', cat: 'strength' },
-          { text: 'Gentle stretching of the outer thigh band', cat: 'stretch' },
-        ] },
-      { name: 'Return to running', why: 'Downhills and changes of direction should be reintroduced last: they\'re the movements that load the IT band the most.',
-        criteriaToAdvance: ['You can run on flat ground without pain during or after', 'No pain the day after a longer session'],
-        exercises: [
-          { text: 'Progressive flat running, then gently introduce downhills', cat: 'run' },
-          { text: 'Gradual changes of direction', cat: 'run' },
-          { text: 'Return to full training only after stable, pain-free running', cat: 'run' },
-        ] },
-    ],
-  },
-  osgood: {
-    relatedInjuries: ['patellar', 'quad'], relatedReason: 'Osgood-Schlatter involves the same patellar tendon and quadriceps, during a more sensitive growth phase.',
-    label: 'Osgood-Schlatter', subtitle: 'Pain below the knee, typical during growth', icon: Sprout, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [14, 28], totalEstimateDays: 56 },
-      moderato: { dayThresholds: [21, 49], totalEstimateDays: 98 },
-      severo: { dayThresholds: [35, 84], totalEstimateDays: 200 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'Osgood-Schlatter is inflammation where the patellar tendon attaches to the shin bone, typical during growth. It\'s not a serious injury, but it does require load management.',
-        exercises: [
-          { text: 'Temporarily cut back on jumps and sprints if they trigger lasting pain', cat: 'rest' },
-          { text: 'Apply ice after activity if pain is present', cat: 'rest' },
-          { text: 'Gentle quadriceps stretching', cat: 'stretch' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Controlled quadriceps strengthening, avoiding excessive load on the patellar tendon, helps tolerate sport activity better in the meantime.',
-        criteriaToAdvance: ['Pain during daily activities is mild or absent', 'You can stretch the quadriceps without sharp pain'],
-        exercises: [
-          { text: 'Isometric quadriceps strengthening (2-3 sets of 20-30 seconds)', cat: 'hold' },
-          { text: 'Controlled squats in a limited, pain-free range (2-3 sets of 10)', cat: 'strength' },
-          { text: 'Daily quadriceps and hamstring stretching', cat: 'stretch' },
-        ] },
-      { name: 'Managing return to play', why: 'The realistic goal is managing symptoms during sport, not eliminating them entirely until growth is complete.',
-        criteriaToAdvance: ['You can train without pain that gets worse in the following days', 'Pain no longer appears at rest'],
-        exercises: [
-          { text: 'Running and jumping reintroduced gradually, monitoring the response the next day', cat: 'run' },
-          { text: 'Temporarily reduce activity during periods of more acute pain', cat: 'rest' },
-          { text: 'Talk to a physiotherapist if pain often limits activity', cat: 'rest' },
-        ] },
-    ],
-  },
-  hamstring: {
-    relatedInjuries: ['lowback', 'piriformis'], relatedReason: 'Hamstrings, glutes, and lower back form the posterior chain: weakness here affects the others.',
-    label: 'Hamstring strain', subtitle: 'Back of the thigh', icon: Zap, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [5, 10], totalEstimateDays: 21 },
-      moderato: { dayThresholds: [10, 28], totalEstimateDays: 49 },
-      severo: { dayThresholds: [21, 60], totalEstimateDays: 130 },
-    },
-    phases: [
-      { name: 'Protection', why: 'The muscle has a micro-tear. It needs calming the inflammation and avoiding excessive stretching, which could make the tear worse.',
-        exercises: [
-          { text: 'Light walking within pain limits', cat: 'rest' },
-          { text: 'Light isometric: seated, press your heel into the floor (hold 20-30 seconds, 3-4 times)', cat: 'hold' },
-          { text: 'Avoid aggressive stretching during these days', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Hamstrings have the highest re-injury rate of any muscle strain if the return is rushed. Load and stretching are reintroduced gradually.',
-        criteriaToAdvance: ['You can walk without limping', 'The light isometric doesn\'t trigger sharp pain'],
-        exercises: [
-          { text: 'Assisted Nordic curl, limited range at first (2-3 sets of 5-6)', cat: 'strength' },
-          { text: 'Glute/hamstring bridge (3 sets of 12-15)', cat: 'strength' },
-          { text: 'Gentle, progressive stretching, never to sharp pain', cat: 'stretch' },
-          { text: 'Light eccentric strengthening', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Hamstrings work at high speed when sprinting: they need to be brought back to tolerating that speed gradually.',
-        criteriaToAdvance: ['You can do the glute bridge without pain', 'Gentle stretching only causes normal tension, not sharp pain'],
-        exercises: [
-          { text: 'Light jog → medium running → 70% sprint → full sprint', cat: 'run' },
-          { text: 'Controlled accelerations and decelerations', cat: 'run' },
-          { text: '100% sprint pain-free before returning to a match', cat: 'run' },
-        ] },
-    ],
-  },
-  quad: {
-    relatedInjuries: ['patellar', 'knee'], relatedReason: 'An overloaded or weak quadriceps directly affects the patellar tendon and kneecap.',
-    label: 'Quad strain', subtitle: 'Front of the thigh', icon: TrendingUp, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [4, 9], totalEstimateDays: 18 },
-      moderato: { dayThresholds: [9, 24], totalEstimateDays: 42 },
-      severo: { dayThresholds: [18, 49], totalEstimateDays: 110 },
-    },
-    phases: [
-      { name: 'Protection', why: 'Like any muscle strain, the first days are for calming inflammation and avoiding excessive stretching.',
-        exercises: [
-          { text: 'Light walking within pain limits', cat: 'rest' },
-          { text: 'Light quadriceps isometric, no movement (hold 20-30 seconds, 3-4 times)', cat: 'hold' },
-          { text: 'Avoid kicking and sprinting during these days', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Load and controlled stretching of the quadriceps are gradually reintroduced.',
-        criteriaToAdvance: ['You can walk without limping', 'The quadriceps isometric doesn\'t trigger sharp pain'],
-        exercises: [
-          { text: 'Controlled squats in a limited range, increase gradually (2-3 sets of 10-12)', cat: 'strength' },
-          { text: 'Gentle stretching, never to sharp pain', cat: 'stretch' },
-          { text: 'Progressive strengthening with light resistance (2-3 sets of 12-15)', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'The quadriceps is central to every kick and sprint: it needs to be brought back to tolerating that effort gradually.',
-        criteriaToAdvance: ['You can squat in a limited range without significant pain', 'No worsening the day after training'],
-        exercises: [
-          { text: 'Progressive running', cat: 'run' },
-          { text: 'Low-intensity kicks, then progressive', cat: 'strength' },
-          { text: 'Changes of pace before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  contusion: {
-    relatedInjuries: ['quad', 'hamstring'], relatedReason: 'A contusion can temporarily weaken nearby muscles: worth keeping an eye on them.',
-    label: 'Muscle contusion', subtitle: 'Contact trauma (e.g. kick/knee)', icon: Shield, mechanismTags: ['contact'],
-    severityData: {
-      lieve: { dayThresholds: [3, 7], totalEstimateDays: 14 },
-      moderato: { dayThresholds: [5, 14], totalEstimateDays: 28 },
-      severo: { dayThresholds: [10, 28], totalEstimateDays: 84 },
-    },
-    phases: [
-      { name: 'Protection', why: 'Unlike a strain, here the damage comes from a direct blow. In the first days the goal is limiting internal bleeding, not massaging or stretching the area.',
-        exercises: [
-          { text: 'Interval icing in the first 24-48 hours, never directly on the skin', cat: 'rest' },
-          { text: 'Avoid stretching and vigorous massage: they can worsen internal bleeding', cat: 'rest' },
-          { text: 'Light walking if well tolerated', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Once the acute phase has passed, movement and load are gently reintroduced, never forcing through pain.',
-        criteriaToAdvance: ['Acute swelling is stable or decreasing, not still increasing', 'You can move the nearby joint without sharp pain'],
-        exercises: [
-          { text: 'Gentle, progressive mobility of the affected area', cat: 'stretch' },
-          { text: 'Light strengthening when pain allows (2 sets of 12-15)', cat: 'strength' },
-          { text: 'Gentle stretching, never forced', cat: 'stretch' },
-        ] },
-      { name: 'Return to play', why: 'Significant thigh contusions carry a risk of myositis ossificans if the return is rushed.',
-        criteriaToAdvance: ['You can gently stretch the area without sharp pain', 'Strength is returning, even if not complete yet'],
-        exercises: [
-          { text: 'Progressive running', cat: 'run' },
-          { text: 'Light, controlled contact before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  calf: {
-    relatedInjuries: ['achilles', 'ankle'], relatedReason: 'The calf, Achilles, and ankle share the same push-off mechanism when running.',
-    label: 'Calf strain', subtitle: 'Gastrocnemius/soleus', icon: Activity, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [5, 10], totalEstimateDays: 21 },
-      moderato: { dayThresholds: [10, 28], totalEstimateDays: 42 },
-      severo: { dayThresholds: [21, 60], totalEstimateDays: 150 },
-    },
-    phases: [
-      { name: 'Protection', why: 'Like any strain, the first days are for calming inflammation. Sprinting and jumping should be avoided: that\'s exactly where the calf works.',
-        exercises: [
-          { text: 'Light walking within pain limits', cat: 'rest' },
-          { text: 'Light isometric: press the ball of your foot against resistance, without moving it (hold 20-30 seconds, 3-4 times)', cat: 'hold' },
-          { text: 'Avoid sprinting and jumping during these days', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Load on the calf muscles is reintroduced progressively, first assisted then unassisted.',
-        criteriaToAdvance: ['You can walk without limping', 'The light isometric doesn\'t trigger sharp pain'],
-        exercises: [
-          { text: 'Assisted calf raises with support, then unassisted (3 sets of 12-15)', cat: 'strength' },
-          { text: 'Gentle calf stretching, never to sharp pain', cat: 'stretch' },
-          { text: 'Walking on a slight incline', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'The calf is decisive in every sprint: it needs to be brought back to tolerating that effort before returning to group training.',
-        criteriaToAdvance: ['You can do assisted calf raises without significant pain', 'No worsening the day after'],
-        exercises: [
-          { text: 'Progressive running: light jog → medium intensity → sprint', cat: 'run' },
-          { text: 'Jumps on the spot, then moving', cat: 'strength' },
-          { text: 'Controlled changes of pace before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  shinsplints: {
-    relatedInjuries: ['calf', 'plantarfasciitis'], relatedReason: 'Shin splints, calf, and plantar fascia often share the same cause: running load increased too quickly.',
-    label: 'Shin splints', subtitle: 'Pain along the shin, from overuse', icon: Gauge, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [10, 21], totalEstimateDays: 42 },
-      moderato: { dayThresholds: [21, 42], totalEstimateDays: 70 },
-      severo: { dayThresholds: [28, 70], totalEstimateDays: 150 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'Overuse pain along the shin gets worse with repeated running impact. Temporarily reducing volume, without stopping completely, is the first step.',
-        exercises: [
-          { text: 'Temporarily reduce running volume and intensity if pain persists the next day', cat: 'rest' },
-          { text: 'Replace part of training with low-impact activity (cycling, swimming) if tolerated', cat: 'rest' },
-          { text: 'Gentle calf stretching', cat: 'stretch' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Strengthening the lower leg muscles, especially the tibialis anterior and calf, helps absorb repeated impact better and reduces the risk of relapse.',
-        criteriaToAdvance: ['No pain at rest', 'You can walk without pain worsening in the hours after'],
-        exercises: [
-          { text: 'Tibialis anterior strengthening: lifting the front of the foot (2-3 sets of 15-20)', cat: 'strength' },
-          { text: 'Progressive calf raises (3 sets of 12-15)', cat: 'strength' },
-          { text: 'Single-leg proprioceptive exercises', cat: 'balance' },
-        ] },
-      { name: 'Return to running', why: 'Running volume should be reintroduced very gradually: too rapid an increase is the most common cause of relapse in this injury.',
-        criteriaToAdvance: ['You can run at low intensity without pain during or after', 'No pain the day after a longer session'],
-        exercises: [
-          { text: 'Progressive running, calmly increase weekly volume (no more than about 10%)', cat: 'run' },
-          { text: 'Alternate soft surfaces when possible in the first weeks', cat: 'run' },
-          { text: 'Return to full training only after stable, pain-free running', cat: 'run' },
-        ] },
-    ],
-  },
-  plantarfasciitis: {
-    relatedInjuries: ['calf', 'achilles'], relatedReason: 'The plantar fascia is connected to the calf muscles: tension in the calf transmits down to the sole of the foot.',
-    label: 'Plantar fasciitis', subtitle: 'Heel pain, typically worst with first steps', icon: Waves, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [14, 28], totalEstimateDays: 56 },
-      moderato: { dayThresholds: [21, 49], totalEstimateDays: 98 },
-      severo: { dayThresholds: [35, 84], totalEstimateDays: 200 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'The plantar fascia is irritated, typically most painful during the first steps in the morning. Temporarily reducing repeated impact helps calm the initial irritation.',
-        exercises: [
-          { text: 'Temporarily cut back on running and jumping if they trigger lasting pain', cat: 'rest' },
-          { text: 'Gently roll a round object under your foot', cat: 'stretch' },
-          { text: 'Calf stretching, often linked to fascia tension', cat: 'stretch' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Strengthening the small foot muscles and the calf helps the plantar fascia tolerate load better.',
-        criteriaToAdvance: ['First-step morning pain has clearly decreased', 'You can walk without significant pain'],
-        exercises: [
-          { text: 'Foot muscle strengthening: scrunch a towel with your toes (2-3 sets)', cat: 'strength' },
-          { text: 'Progressive calf raises (3 sets of 12-15)', cat: 'strength' },
-          { text: 'Stretch the fascia before getting out of bed in the morning', cat: 'stretch' },
-        ] },
-      { name: 'Return to sport', why: 'Running and jumping should be reintroduced gradually: the plantar fascia responds well to progressive load but poorly to sudden increases.',
-        criteriaToAdvance: ['You can run lightly without pain during or after', 'No pain in the morning after training'],
-        exercises: [
-          { text: 'Progressive running on surfaces that aren\'t too hard', cat: 'run' },
-          { text: 'Jumps and sprints introduced last', cat: 'run' },
-          { text: 'Consider footwear with good arch support during recovery', cat: 'rest' },
-        ] },
-    ],
-  },
-  groin: {
-    relatedInjuries: ['hipflexor', 'piriformis'], relatedReason: 'Adductors, hip flexors, and the piriformis work together in every kicking and running motion.',
-    label: 'Groin strain / adductor strain', subtitle: 'Groin and adductors', icon: ArrowLeftRight, mechanismTags: ['acute', 'overuse'],
-    severityData: {
-      lieve: { dayThresholds: [5, 10], totalEstimateDays: 21 },
-      moderato: { dayThresholds: [10, 28], totalEstimateDays: 56 },
-      severo: { dayThresholds: [21, 56], totalEstimateDays: 168 },
-    },
-    phases: [
-      { name: 'Protection', why: 'The groin area is loaded on every kick and change of direction. It needs reducing the movements that trigger pain before trying to strengthen.',
-        exercises: [
-          { text: 'Reduce movements that trigger pain (kicks, sudden changes of direction)', cat: 'rest' },
-          { text: 'Light isometric: lying down, gently squeeze a pillow between your knees (hold 15-20 seconds, 4-5 times)', cat: 'hold' },
-          { text: 'Walk within pain limits', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Groin strains tend to become chronic if the return is rushed — this is among the injuries where patience matters most: strengthening should increase slowly, along with pelvic stability.',
-        criteriaToAdvance: ['You can walk without noticeable pain', 'Light adductor isometrics don\'t trigger sharp pain'],
-        exercises: [
-          { text: 'Isometric adductor strengthening, increasing intensity (3-4 sets of 8-10 second holds)', cat: 'strength' },
-          { text: 'Gentle adductor stretching', cat: 'stretch' },
-          { text: 'Pelvic and core stability exercises (2-3 sets of 30-45 seconds)', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Kicking, sprinting, and lateral changes of direction should be reintroduced last: they\'re the movements that load this area the most.',
-        criteriaToAdvance: ['You can do moderate-intensity isometric strengthening without pain', 'No worsening the day after — rushing here carries more risk'],
-        exercises: [
-          { text: 'Progressive changes of direction', cat: 'run' },
-          { text: 'Low-intensity kicks, then progressive', cat: 'strength' },
-          { text: 'Sprints and lateral accelerations before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  hipflexor: {
-    relatedInjuries: ['groin', 'quad'], relatedReason: 'The hip flexor works closely with the adductors and quadriceps in the kicking motion.',
-    label: 'Hip flexor strain', subtitle: 'Iliopsoas, kicking motion', icon: Compass, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [5, 10], totalEstimateDays: 21 },
-      moderato: { dayThresholds: [10, 24], totalEstimateDays: 42 },
-      severo: { dayThresholds: [18, 49], totalEstimateDays: 120 },
-    },
-    phases: [
-      { name: 'Protection', why: 'The hip flexor is the main muscle in the kicking motion: after a strain, that movement needs reducing in the first days.',
-        exercises: [
-          { text: 'Reduce kicking and repeated hip flexion movements', cat: 'rest' },
-          { text: 'Light isometric: lift your knee toward your chest against light resistance (hold 15-20 seconds, 4-5 times)', cat: 'hold' },
-          { text: 'Walk within pain limits', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Hip flexion movement under controlled load is gradually reintroduced.',
-        criteriaToAdvance: ['You can walk without noticeable pain', 'The light isometric doesn\'t trigger sharp pain'],
-        exercises: [
-          { text: 'Progressive hip flexor strengthening with a band (2-3 sets of 12-15)', cat: 'strength' },
-          { text: 'Gentle stretching, never forced', cat: 'stretch' },
-          { text: 'Pelvic stability exercises (2-3 sets of 30-45 seconds)', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Kicking the ball and sprinting require the hip flexor to work fast: it needs to be brought back to tolerating that speed gradually.',
-        criteriaToAdvance: ['You can do the band strengthening without significant pain', 'No worsening the day after'],
-        exercises: [
-          { text: 'Low-intensity kicks, then progressive', cat: 'strength' },
-          { text: 'Progressive running with knee drive', cat: 'run' },
-          { text: 'Sprints and changes of pace before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  piriformis: {
-    relatedInjuries: ['lowback', 'trochanteric'], relatedReason: 'The piriformis, lower back, and outer hip are closely linked in pelvic stability.',
-    label: 'Piriformis syndrome', subtitle: 'Glute muscle, often mistaken for lower back pain', icon: CircleDashed, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [7, 14], totalEstimateDays: 28 },
-      moderato: { dayThresholds: [14, 28], totalEstimateDays: 56 },
-      severo: { dayThresholds: [21, 56], totalEstimateDays: 150 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'The piriformis muscle, when irritated, can compress the sciatic nerve and cause pain that travels down the leg — it\'s often mistaken for a lower back problem. In the first days you reduce what triggers the pain, without stopping completely.',
-        exercises: [
-          { text: 'Temporarily reduce prolonged sitting or running if they trigger pain', cat: 'rest' },
-          { text: 'Gentle stretching: lying down, bring your knee toward your chest and slightly across (hold 20-30 seconds, 3-4 times)', cat: 'stretch' },
-          { text: 'Ice during the most painful moments', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Glute strengthening and hip mobility help take the excess workload off the piriformis that often irritates it.',
-        criteriaToAdvance: ['Pain traveling down the leg has clearly decreased', 'You can sit for normal periods without worsening pain'],
-        exercises: [
-          { text: 'Glute medius strengthening with a band (2-3 sets of 15 per side)', cat: 'strength' },
-          { text: 'Glute and hip stretching', cat: 'stretch' },
-          { text: 'Self-massage with a ball or roller on the area, if tolerated', cat: 'stretch' },
-        ] },
-      { name: 'Return to sport', why: 'Running and changes of direction should be reintroduced gradually, keeping up glute strengthening to prevent the piriformis from becoming overloaded again.',
-        criteriaToAdvance: ['You can run lightly without pain traveling down the leg', 'No worsening after more intense daily activity'],
-        exercises: [
-          { text: 'Progressive running', cat: 'run' },
-          { text: 'Gradual changes of direction', cat: 'run' },
-          { text: 'Keep up glute strengthening even after the pain is gone, to prevent relapse', cat: 'strength' },
-        ] },
-    ],
-  },
-  trochanteric: {
-    relatedInjuries: ['knee', 'itband'], relatedReason: 'A weak glute medius doesn\'t just fail to stabilize the hip: it affects the knee too.',
-    label: 'Trochanteric bursitis', subtitle: 'Outer hip, pain when lying on that side', icon: Target, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [10, 21], totalEstimateDays: 42 },
-      moderato: { dayThresholds: [21, 42], totalEstimateDays: 84 },
-      severo: { dayThresholds: [35, 84], totalEstimateDays: 200 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'The bursa that protects the outer hip becomes inflamed from repeated friction. Temporarily reducing positions that compress the area (lying on that side, standing for long periods) helps calm it down.',
-        exercises: [
-          { text: 'Avoid sleeping on the painful side for a few nights', cat: 'rest' },
-          { text: 'Temporarily cut back on running and stairs if they trigger pain', cat: 'rest' },
-          { text: 'Ice on the outer hip, at intervals', cat: 'rest' },
-        ] },
-      { name: 'Progressive strengthening', why: 'Glute medius strengthening is central: a weak hip in that area makes the bursa work harder with every step.',
-        criteriaToAdvance: ['You can lie on that side without sharp pain', 'Pain while walking has clearly decreased'],
-        exercises: [
-          { text: 'Glute medius strengthening: side-lying leg raises (2-3 sets of 15 per side)', cat: 'strength' },
-          { text: 'IT band stretching', cat: 'stretch' },
-          { text: 'Walking on flat ground, gradually increase distance', cat: 'rest' },
-        ] },
-      { name: 'Return to sport', why: 'Running and jumping should be reintroduced calmly, keeping up hip strengthening to prevent the overload from coming back.',
-        criteriaToAdvance: ['You can run lightly without pain on that side', 'No pain after more intense daily activity'],
-        exercises: [
-          { text: 'Progressive running', cat: 'run' },
-          { text: 'Jumps and changes of direction introduced last', cat: 'run' },
-          { text: 'Keep up glute medius strengthening even after the pain is gone', cat: 'strength' },
-        ] },
-    ],
-  },
-  lcl: {
-    relatedInjuries: ['mcl', 'meniscus'], relatedReason: 'Like the MCL, it works together with the meniscus to stabilize the knee during lateral movement.',
-    label: 'LCL sprain', subtitle: 'Outer knee ligament', icon: ShieldAlert, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [7, 18], totalEstimateDays: 35 },
-      moderato: { dayThresholds: [14, 35], totalEstimateDays: 70 },
-      severo: { dayThresholds: [21, 49], totalEstimateDays: 150 },
-    },
-    phases: [
-      { name: 'Protection', why: 'The lateral collateral ligament stabilizes the knee against inward-directed stress. It\'s less common than an MCL sprain but tends to be watched more closely: if you feel real instability, not just pain, it\'s worth getting checked soon.',
-        exercises: [
-          { text: 'Walk within pain limits, avoid twisting', cat: 'rest' },
-          { text: 'Elevate the leg when possible', cat: 'rest' },
-          { text: 'Light isometric quad contractions (hold 20-30 seconds, 3-4 times)', cat: 'hold' },
-        ] },
-      { name: 'Active recovery', why: 'Movement and controlled load are reintroduced, without yet stressing the knee with inward-directed force.',
-        criteriaToAdvance: ['You can walk without a feeling of the knee giving way', 'Swelling has clearly gone down'],
-        exercises: [
-          { text: 'Controlled squats in a limited range (2-3 sets of 10)', cat: 'strength' },
-          { text: 'Quadriceps and hamstring strengthening (2-3 sets of 12)', cat: 'strength' },
-          { text: 'Single-leg balance, no twisting', cat: 'balance' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to tackles and changes of direction, the knee must tolerate lateral stress without giving way.',
-        criteriaToAdvance: ['You can squat without pain on the outer side of the knee', 'No instability felt during daily movement'],
-        exercises: [
-          { text: 'Progressive changes of direction, starting from wide angles', cat: 'run' },
-          { text: 'Running with controlled curves', cat: 'run' },
-          { text: 'Light contact and controlled tackles before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  cramps: {
-    label: 'Muscle cramps', subtitle: 'Sudden, painful contraction, often late in a match', icon: RotateCw, mechanismTags: ['overuse'],
-    symptoms: [
-      'A sudden, involuntary muscle contraction, often painful',
-      'The muscle feels "hard" to the touch during the episode',
-      'Happens more often late in a match or in intense heat',
-      'Passes within minutes, unlike a real strain',
-    ],
-    severityData: {
-      lieve: { dayThresholds: [1, 2], totalEstimateDays: 3 },
-      moderato: { dayThresholds: [1, 3], totalEstimateDays: 5 },
-      severo: { dayThresholds: [2, 5], totalEstimateDays: 10 },
-    },
-    phases: [
-      { name: 'Immediate management', why: 'A cramp is an involuntary muscle contraction, often linked to fatigue, dehydration, or an electrolyte imbalance — it\'s not structural damage like a strain, but it needs handling right away without forcing the muscle while it\'s contracted.',
-        exercises: [
-          { text: 'Gentle, sustained stretching of the affected muscle', cat: 'stretch' },
-          { text: 'Light massage of the area', cat: 'stretch' },
-          { text: 'Hydration, ideally with water and electrolytes', cat: 'rest' },
-        ] },
-      { name: 'In the following hours', why: 'After a cramp the muscle can stay a little sore — that\'s normal, but it\'s worth taking it easy before going back to intense effort.',
-        criteriaToAdvance: ['The muscle is no longer tender to the touch', 'You can move normally with no residual tension'],
-        exercises: [
-          { text: 'Light stretching, without forcing it', cat: 'stretch' },
-          { text: 'Normal walking, light activity', cat: 'rest' },
-          { text: 'Replenish fluids and electrolytes over the following hours', cat: 'rest' },
-        ] },
-      { name: 'Prevention for next time', why: 'Cramps often repeat if the cause isn\'t addressed — almost always a combination of fatigue, heat, and insufficient hydration in the days before the match, not just during it.',
-        criteriaToAdvance: ['You feel completely normal, no residual tension'],
-        exercises: [
-          { text: 'Hydrate regularly in the days before the match, not just during it', cat: 'rest' },
-          { text: 'Regular strengthening and stretching of the most affected muscles', cat: 'strength' },
-          { text: 'Watch your training load on hot days', cat: 'rest' },
-        ] },
-    ],
-  },
-  blisters: {
-    label: 'Blisters', subtitle: 'Skin friction injury, common with new boots', icon: Circle, mechanismTags: ['overuse'],
-    symptoms: [
-      'A red, painful area, often on the heel or toes',
-      'A bubble filled with clear fluid may form',
-      'Happens more often with new or poorly laced boots',
-      'The pain is localized to the skin, not the joint or muscle',
-    ],
-    severityData: {
-      lieve: { dayThresholds: [1, 2], totalEstimateDays: 3 },
-      moderato: { dayThresholds: [2, 4], totalEstimateDays: 7 },
-      severo: { dayThresholds: [3, 7], totalEstimateDays: 14 },
-    },
-    phases: [
-      { name: 'Immediate protection', why: 'A blister is a superficial skin injury caused by repeated friction — the important thing is protecting it and avoiding an open tear, to prevent infection.',
-        exercises: [
-          { text: 'Cover with a specific plaster or bandage, not too tight', cat: 'rest' },
-          { text: 'Avoid popping the blister unless necessary', cat: 'rest' },
-          { text: 'Change footwear if it\'s the cause, when possible', cat: 'rest' },
-        ] },
-      { name: 'In the following days', why: 'The skin heals on its own within a few days if well protected — the real risk is infection, not the pain itself.',
-        criteriaToAdvance: ['The area is no longer red or inflamed', 'No signs of infection: pus, warmth, spreading redness'],
-        exercises: [
-          { text: 'Keep the area clean and covered', cat: 'rest' },
-          { text: 'Watch for signs of infection: spreading redness, warmth, pus', cat: 'rest' },
-          { text: 'Wear comfortable footwear until it heals', cat: 'rest' },
-        ] },
-      { name: 'Prevention', why: 'Blisters easily come back if something doesn\'t change — shoes, socks, or the friction point.',
-        criteriaToAdvance: ['The skin has completely healed'],
-        exercises: [
-          { text: 'Try technical socks without thick seams', cat: 'rest' },
-          { text: 'Break in new boots gradually, don\'t use them for a full match right away', cat: 'rest' },
-          { text: 'Preventive tape on your most affected spots, if you already know where', cat: 'rest' },
-        ] },
-    ],
-  },
-  lowback: {
-    relatedInjuries: ['hamstring', 'piriformis'], relatedReason: 'The lower back, glutes, and hamstrings support each other for pelvic stability.',
-    label: 'Lower back strain', subtitle: 'Mechanical lower back pain, no leg symptoms', icon: PersonStanding, mechanismTags: ['acute', 'overuse'],
-    severityData: {
-      lieve: { dayThresholds: [5, 14], totalEstimateDays: 28 },
-      moderato: { dayThresholds: [10, 28], totalEstimateDays: 56 },
-      severo: { dayThresholds: [21, 56], totalEstimateDays: 140 },
-    },
-    specialRedFlags: [
-      'Pain radiating below the knee, with tingling or numbness in the leg or foot',
-      'Loss of strength in one leg, or difficulty walking on your heels or toes',
-      'Numbness in the genital area, or difficulty controlling your bladder or bowel: seek immediate medical attention',
-      'Fever associated with back pain, or a recent history of significant trauma',
-      'Pain that doesn\'t improve at all with rest, especially at night',
-    ],
-    phases: [
-      { name: 'Protection', why: 'In the acute phase, lower back pain improves faster by staying gently active rather than with prolonged bed rest: total rest slows recovery more than it helps.',
-        exercises: [
-          { text: 'Walk at an easy pace several times a day, as tolerated', cat: 'rest' },
-          { text: 'Avoid sitting or lying down for too long: alternate positions', cat: 'rest' },
-          { text: 'Gentle lower back mobility lying down (pelvic tilts), without forcing it', cat: 'stretch' },
-        ] },
-      { name: 'Active recovery', why: 'Strengthening the core and lower back muscles helps stabilize the spine and reduces the risk of future episodes — this is the part that makes the difference long-term, more than the acute phase itself.',
-        criteriaToAdvance: ['You can sit or stand for normal periods without worsening pain', 'You can do the gentle mobility work without sharp pain'],
-        exercises: [
-          { text: 'Knee plank, then progress to a full plank (2-3 sets of 20-30 seconds)', cat: 'strength' },
-          { text: 'Bird-dog: on all fours, extend opposite arm and leg (2-3 sets of 8-10 per side)', cat: 'strength' },
-          { text: 'Gentle hamstring and hip flexor stretching', cat: 'stretch' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to sprints, tackles, and changes of direction, the spine must tolerate asymmetric loads and rotation without triggering pain.',
-        criteriaToAdvance: ['You can do core strengthening without lower back pain', 'No worsening after more intense daily activity'],
-        exercises: [
-          { text: 'Progressive core strengthening with controlled rotational exercises', cat: 'strength' },
-          { text: 'Progressive running', cat: 'run' },
-          { text: 'Controlled changes of direction and tackles before returning to group training', cat: 'run' },
-        ] },
-    ],
-  },
-  shoulder_impingement: {
-    relatedInjuries: ['ac_joint', 'bicep_tendinopathy'], relatedReason: 'The shoulder, AC joint, and bicep share the same throwing/clearing motion goalkeepers repeat constantly.',
-    label: 'Shoulder impingement', subtitle: 'Subacromial impingement, often from repeated throws', icon: Grip, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [7, 21], totalEstimateDays: 35 },
-      moderato: { dayThresholds: [14, 35], totalEstimateDays: 63 },
-      severo: { dayThresholds: [28, 63], totalEstimateDays: 120 },
-    },
-    specialRedFlags: [
-      'You can\'t lift your arm above your head at all, even slowly',
-      'You feel tingling or weakness running down your arm into your hand',
-    ],
-    phases: [
-      { name: 'Load reduction', why: 'The tendon is inflamed from repeated overhead motion (throws, clearances). The first days are about calming it down, avoiding overhead movement.',
-        exercises: [
-          { text: 'Codman pendulum: let the arm hang and swing gently, no forcing', cat: 'stretch' },
-          { text: 'Avoid overhead throws and clearances for the first few days', cat: 'rest' },
-          { text: 'Gentle shoulder mobility within pain-free range, not above shoulder height', cat: 'stretch' },
-        ] },
-      { name: 'Active recovery', why: 'Start strengthening the rotator cuff and scapular muscles, often the real weak link behind shoulder impingement.',
-        criteriaToAdvance: ['You can lift your arm to shoulder height without sharp pain', 'Pain at rest has clearly decreased'],
-        exercises: [
-          { text: 'External rotation with a band, elbow tucked at your side (3 sets of 12-15)', cat: 'strength' },
-          { text: 'Scapular strengthening: squeeze shoulder blades together and hold (3 sets of 10, 5-second hold)', cat: 'hold' },
-          { text: 'Controlled lateral raises below shoulder height (2-3 sets of 12)', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Before going back to full-power throws and clearances, the shoulder needs to tolerate repeated overhead movement pain-free.',
-        criteriaToAdvance: ['You can lift your arm fully overhead without pain', 'No pain after a light test clearance'],
-        exercises: [
-          { text: 'Progressive clearances, starting from reduced distance', cat: 'strength' },
-          { text: 'Throwing/catching drills at increasing intensity', cat: 'strength' },
-          { text: 'Diving simulation with overhead catch', cat: 'balance' },
-        ] },
-    ],
-  },
-  ac_joint: {
-    relatedInjuries: ['shoulder_impingement'], relatedReason: 'A fall onto the shoulder involving the AC joint often leaves stiffness that resembles shoulder impingement.',
-    label: 'AC joint injury', subtitle: 'Fall onto the point of the shoulder, common on dives', icon: Grip, mechanismTags: ['acute', 'contact'],
-    severityData: {
-      lieve: { dayThresholds: [7, 14], totalEstimateDays: 21 },
-      moderato: { dayThresholds: [14, 35], totalEstimateDays: 56 },
-      severo: { dayThresholds: [35, 70], totalEstimateDays: 126 },
-    },
-    specialRedFlags: [
-      'You see a visible bump or step above the shoulder that wasn\'t there before',
-      'You can\'t move the arm at all right after the impact',
-    ],
-    phases: [
-      { name: 'Protection', why: 'After a direct impact on the point of the shoulder, the AC ligament needs protecting from further stress in the first few days.',
-        exercises: [
-          { text: 'Support sling/strap if advised, arm resting close to the body', cat: 'rest' },
-          { text: 'Elbow and hand mobility to avoid stiffness, without moving the shoulder', cat: 'stretch' },
-          { text: 'Ice on the top of the shoulder for the first few days', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'The ligament starts tolerating controlled movement. Work on regaining the range of motion lost in the first days.',
-        criteriaToAdvance: ['You can move your arm to shoulder height without sharp pain', 'Pain on direct pressure over the area has decreased'],
-        exercises: [
-          { text: 'Active shoulder mobility in all directions, within pain-free range', cat: 'stretch' },
-          { text: 'Light isometric shoulder holds (15-20 second holds, 3-4 times)', cat: 'hold' },
-          { text: 'Scapular strengthening with a light band', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to dives and physical contact, the shoulder needs to tolerate direct load on the area without pain.',
-        criteriaToAdvance: ['You can lean on your arm without shoulder pain', 'No pain during a moderate test activity'],
-        exercises: [
-          { text: 'Progressive weight-bearing on the arm (from kneeling, then standing)', cat: 'strength' },
-          { text: 'Controlled fall/landing simulation on a soft surface', cat: 'balance' },
-          { text: 'Gradual return to diving, from reduced distance', cat: 'run' },
-        ] },
-    ],
-  },
-  bicep_tendinopathy: {
-    relatedInjuries: ['shoulder_impingement'], relatedReason: 'The bicep tendon attaches close to the rotator cuff, so overload in one often involves the other.',
-    label: 'Bicep tendinopathy', subtitle: 'From repeated catching and throwing', icon: Grip, mechanismTags: ['overuse'],
-    severityData: {
-      lieve: { dayThresholds: [7, 21], totalEstimateDays: 35 },
-      moderato: { dayThresholds: [14, 35], totalEstimateDays: 63 },
-      severo: { dayThresholds: [28, 56], totalEstimateDays: 105 },
-    },
-    phases: [
-      { name: 'Load reduction', why: 'The bicep tendon is inflamed from repeated catching and throwing. Reduce load before starting to strengthen it.',
-        exercises: [
-          { text: 'Avoid repeated catching and throwing for the first few days', cat: 'rest' },
-          { text: 'Gentle elbow and shoulder mobility within pain-free range', cat: 'stretch' },
-          { text: 'Light self-massage or foam rolling on the arm', cat: 'stretch' },
-        ] },
-      { name: 'Active recovery', why: 'The tendon responds well to progressive, controlled loading, especially on the lengthening (eccentric) phase of the movement.',
-        criteriaToAdvance: ['You can bend the elbow against light resistance without sharp pain', 'Pain on pressing the tendon has decreased'],
-        exercises: [
-          { text: 'Bicep curls emphasizing a slow lowering phase (3 sets of 10-12)', cat: 'strength' },
-          { text: 'Isometric grip: squeeze an object and hold (3 sets of 20 seconds)', cat: 'hold' },
-          { text: 'Rotator cuff strengthening with a light band', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to full-intensity throwing and saves, the tendon needs to tolerate repeated grip and pull without pain.',
-        criteriaToAdvance: ['You can do full-load curls without pain', 'No pain after repeated test catches'],
-        exercises: [
-          { text: 'Progressive throws and catches, starting from reduced intensity', cat: 'strength' },
-          { text: 'Save simulation with ball catch', cat: 'balance' },
-        ] },
-    ],
-  },
-  wrist_sprain: {
-    relatedInjuries: ['finger_jam', 'thumb_sprain'], relatedReason: 'The wrist, fingers, and thumb are often injured together in the same fall onto an open hand.',
-    label: 'Wrist sprain', subtitle: 'Fall onto an open hand, common on dives', icon: Hand, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [4, 10], totalEstimateDays: 18 },
-      moderato: { dayThresholds: [7, 21], totalEstimateDays: 35 },
-      severo: { dayThresholds: [14, 42], totalEstimateDays: 84 },
-    },
-    specialRedFlags: [
-      'The wrist looks visibly deformed or markedly swollen right after the fall',
-      'The pain is concentrated at one precise point on the bone, not spread across the wrist',
-    ],
-    phases: [
-      { name: 'Protection', why: 'After a fall onto an open hand, the wrist ligaments are inflamed. Protect the wrist by avoiding direct weight-bearing.',
-        exercises: [
-          { text: 'Avoid leaning on the hand (no push-ups, no bearing weight on the ground)', cat: 'rest' },
-          { text: 'Finger mobility to avoid stiffness, without moving the wrist', cat: 'stretch' },
-          { text: 'Ice on the wrist for the first few days', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'The ligament starts tolerating controlled movement. Work on range of motion and grip strength.',
-        criteriaToAdvance: ['You can move the wrist in every direction without sharp pain', 'Swelling has clearly decreased'],
-        exercises: [
-          { text: 'Active wrist mobility: flexion, extension, rotation', cat: 'stretch' },
-          { text: 'Grip strengthening with a soft ball (3 sets of 15)', cat: 'strength' },
-          { text: 'Wrist strengthening with a light band, all directions', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to dives and hand-supported movements, the wrist needs to tolerate direct load without pain.',
-        criteriaToAdvance: ['You can lean on your hand on the ground without pain', 'No pain after a low-intensity test save'],
-        exercises: [
-          { text: 'Progressive weight-bearing on the hand (kneeling, then standing)', cat: 'strength' },
-          { text: 'Controlled save and landing simulation', cat: 'balance' },
-          { text: 'Gradual return to diving', cat: 'run' },
-        ] },
-    ],
-  },
-  finger_jam: {
-    relatedInjuries: ['wrist_sprain', 'thumb_sprain'], relatedReason: 'The wrist, fingers, and thumb are often injured together in the same impact with the ball.',
-    label: 'Jammed finger', subtitle: 'Direct ball impact', icon: Hand, mechanismTags: ['acute', 'contact'],
-    severityData: {
-      lieve: { dayThresholds: [3, 7], totalEstimateDays: 14 },
-      moderato: { dayThresholds: [7, 14], totalEstimateDays: 28 },
-      severo: { dayThresholds: [14, 35], totalEstimateDays: 63 },
-    },
-    specialRedFlags: [
-      'The finger looks crooked or deformed compared to the others',
-      'You can\'t straighten the finger fully on your own',
-    ],
-    phases: [
-      { name: 'Protection', why: 'After a direct impact, the finger joint is inflamed. Protect it for the first few days, often with buddy taping to the next finger.',
-        exercises: [
-          { text: 'Buddy taping to the adjacent finger if advised', cat: 'rest' },
-          { text: 'Ice on the finger for the first few days', cat: 'rest' },
-          { text: 'Avoid direct ball catches for the first few days', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Regain the joint\'s range of motion and start rebuilding grip strength.',
-        criteriaToAdvance: ['You can bend and straighten the finger without sharp pain', 'Swelling has clearly decreased'],
-        exercises: [
-          { text: 'Active finger mobility, bend and extend slowly', cat: 'stretch' },
-          { text: 'Grip strengthening with a soft ball (3 sets of 15)', cat: 'strength' },
-          { text: 'Pinch exercises between thumb and the injured finger', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to saves, the finger needs to tolerate direct ball impact without pain.',
-        criteriaToAdvance: ['You can make a full fist without pain', 'No pain after light test catches'],
-        exercises: [
-          { text: 'Progressive ball catches, from reduced distance and low speed', cat: 'strength' },
-          { text: 'Open-hand save simulation', cat: 'balance' },
-        ] },
-    ],
-  },
-  thumb_sprain: {
-    relatedInjuries: ['wrist_sprain', 'finger_jam'], relatedReason: 'The wrist, fingers, and thumb are often injured together in the same catch or fall.',
-    label: 'Thumb sprain', subtitle: 'Twisting on a catch or fall, often involves the inner ligament', icon: Hand, mechanismTags: ['acute'],
-    severityData: {
-      lieve: { dayThresholds: [5, 14], totalEstimateDays: 21 },
-      moderato: { dayThresholds: [10, 28], totalEstimateDays: 42 },
-      severo: { dayThresholds: [21, 56], totalEstimateDays: 90 },
-    },
-    specialRedFlags: [
-      'The thumb feels unstable, like it "gives way" sideways under light pressure',
-      'You can\'t pinch anything between thumb and index finger due to pain',
-    ],
-    phases: [
-      { name: 'Protection', why: 'The ligament at the base of the thumb is inflamed from the twist. Protect it for the first few days, often with a specific brace.',
-        exercises: [
-          { text: 'Thumb brace/strap if advised', cat: 'rest' },
-          { text: 'Ice on the base of the thumb for the first few days', cat: 'rest' },
-          { text: 'Avoid pinch grips (thumb against index) for the first few days', cat: 'rest' },
-        ] },
-      { name: 'Active recovery', why: 'Regain range of motion and gradually start rebuilding pinch grip strength.',
-        criteriaToAdvance: ['You can move the thumb in every direction without sharp pain', 'Swelling has clearly decreased'],
-        exercises: [
-          { text: 'Active thumb mobility in every direction', cat: 'stretch' },
-          { text: 'Light pinch grip strengthening with a soft ball', cat: 'strength' },
-          { text: 'Strengthening with a light band around the thumb', cat: 'strength' },
-        ] },
-      { name: 'Return to play', why: 'Before returning to saves, the thumb needs to tolerate gripping the ball under pressure without giving way.',
-        criteriaToAdvance: ['You can pinch firmly without pain', 'No feeling of instability in the grip'],
-        exercises: [
-          { text: 'Progressive two-handed ball catches', cat: 'strength' },
-          { text: 'Firm-grip save simulation', cat: 'balance' },
-        ] },
-    ],
-  },
-};
 
 // Elenco fisioterapisti sportivi. Vuoto per ora — aggiungi qui ogni fisioterapista reclutato, stesso formato.
 // Esempio: { id: 'mario-rossi', name: 'Mario Rossi', city: 'Vicenza', specialization: 'Riabilitazione sportiva, ginocchio', bio: 'Breve presentazione.', contactType: 'instagram', contactValue: '@mariorossifisio' }
@@ -2227,7 +1268,6 @@ const regions = {
   hand_wrist: { label: 'Mano e polso', icon: Hand, injuries: ['wrist_sprain', 'finger_jam', 'thumb_sprain'] },
 };
 const regionLabelsIT = { ankle_foot: 'Caviglia e piede', knee: 'Ginocchio', thigh: 'Coscia', calf_region: 'Gamba e polpaccio', hip_groin: 'Anca e inguine', lower_back: 'Zona lombare', shoulder_arm: 'Spalla e braccio', hand_wrist: 'Mano e polso' };
-const regionLabelsEN = { ankle_foot: 'Ankle and foot', knee: 'Knee', thigh: 'Thigh', calf_region: 'Leg and calf', hip_groin: 'Hip and groin', lower_back: 'Lower back', shoulder_arm: 'Shoulder and arm', hand_wrist: 'Hand and wrist' };
 
 function regionOfInjury(injuryKey, data) {
   if (!injuryKey || !data[injuryKey]) return null;
@@ -2243,15 +1283,6 @@ const redFlagsIT = [
   'Il dolore peggiora nel tempo invece di migliorare gradualmente',
   'Blocco meccanico: non riesci proprio a muovere l\'articolazione in un punto preciso',
 ];
-const redFlagsEN = [
-  'You can\'t put any weight on the leg at all after 48–72 hours',
-  'Significant, immediate swelling within minutes of the injury',
-  'Visible deformity of the joint',
-  'You heard a loud "pop" followed by marked instability',
-  'Numbness, tingling, or a color change in the skin of the area',
-  'The pain gets worse over time instead of gradually improving',
-  'Mechanical block: you genuinely can\'t move the joint past a certain point',
-];
 
 const riceStepsIT = [
   { letter: 'R', title: 'Riposo', icon: Pause, text: 'Smetti subito l\'attività. Continuare a giocare sul dolore rischia di peggiorare l\'infortunio.' },
@@ -2259,22 +1290,11 @@ const riceStepsIT = [
   { letter: 'C', title: 'Compressione', icon: Bandage, text: 'Una fascia elastica, non troppo stretta, aiuta a limitare il gonfiore.' },
   { letter: 'E', title: 'Elevazione', icon: ArrowUp, text: 'Tieni la zona sollevata sopra il livello del cuore quando possibile, specialmente nelle prime ore.' },
 ];
-const riceStepsEN = [
-  { letter: 'R', title: 'Rest', icon: Pause, text: 'Stop the activity right away. Continuing to play through the pain risks making the injury worse.' },
-  { letter: 'I', title: 'Ice', icon: Snowflake, text: 'Apply ice wrapped in a cloth (never directly on skin) for 15-20 minutes, every 2-3 hours during the first 24-48 hours.' },
-  { letter: 'C', title: 'Compression', icon: Bandage, text: 'An elastic bandage, not too tight, helps limit swelling.' },
-  { letter: 'E', title: 'Elevation', icon: ArrowUp, text: 'Keep the area raised above heart level when possible, especially in the first hours.' },
-];
 
 const riceAvoidIT = [
   'Calore nelle prime 48 ore: può aumentare il gonfiore invece di ridurlo',
   'Massaggi energici o alcol nelle prime ore: favoriscono il gonfiore',
   'Continuare ad allenarti "per vedere se passa"',
-];
-const riceAvoidEN = [
-  'Heat in the first 48 hours: it can increase swelling instead of reducing it',
-  'Vigorous massage or alcohol in the first hours: they encourage swelling',
-  'Continuing to train "to see if it goes away"',
 ];
 
 const preventionDataIT = {
@@ -2367,108 +1387,12 @@ const preventionDataIT = {
     ],
   },
 };
-const preventionDataEN = {
-  ankle_foot: {
-    label: 'Ankle and foot',
-    why: 'The ankle is one of the joints most prone to injury in football, especially if you\'ve sprained it before. Working on balance and strength concretely reduces the risk of another sprain.',
-    exercises: [
-      { text: 'Single-leg balance, 30 seconds per side (2-3 times)', cat: 'balance' },
-      { text: 'Bodyweight calf raises (3 sets of 15)', cat: 'strength' },
-      { text: 'Ankle mobility in all directions', cat: 'stretch' },
-      { text: 'Resistance band work in all directions (2-3 sets of 12-15 per direction)', cat: 'strength' },
-      { text: 'Balance on an unstable surface, if available (2-3 sets of 20-30 seconds)', cat: 'balance' },
-    ],
-  },
-  knee: {
-    label: 'Knee',
-    why: 'The knee works best when the muscles around it — quadriceps, hamstrings, glutes — are strong and balanced with each other: this reduces the stress on the joint during changes of direction.',
-    exercises: [
-      { text: 'Controlled squats (2-3 sets of 12)', cat: 'strength' },
-      { text: 'Glute medius strengthening with a band (2-3 sets of 15)', cat: 'strength' },
-      { text: 'Quadriceps and hamstring stretching', cat: 'stretch' },
-      { text: 'Controlled step-ups (2-3 sets of 10 per leg)', cat: 'strength' },
-      { text: 'Single-leg glute bridge (2-3 sets of 10-12 per side)', cat: 'strength' },
-    ],
-  },
-  thigh: {
-    label: 'Thigh',
-    why: 'Hamstrings and quadriceps are the muscles most prone to strains when sprinting. Eccentric work — under controlled lengthening — is the type with the strongest scientific evidence behind it for preventing strains.',
-    exercises: [
-      { text: 'Assisted Nordic curls (2-3 sets of 5-6)', cat: 'strength' },
-      { text: 'Controlled lunges (2-3 sets of 10 per leg)', cat: 'strength' },
-      { text: 'Dynamic stretching before training', cat: 'stretch' },
-      { text: 'Glute/hamstring bridge (3 sets of 12-15)', cat: 'strength' },
-      { text: 'Eccentric quadriceps work, slow lowering (2-3 sets of 8-10)', cat: 'strength' },
-    ],
-  },
-  calf_region: {
-    label: 'Leg and calf',
-    why: 'The calf works on every sprint and every jump. Keeping it strong and elastic reduces the risk of strains, especially when you increase training load after a break.',
-    exercises: [
-      { text: 'Progressive calf raises (3 sets of 15)', cat: 'strength' },
-      { text: 'Calf stretching', cat: 'stretch' },
-      { text: 'Controlled light jumps (2-3 sets of 10)', cat: 'strength' },
-      { text: 'Eccentric calf raises, slow lowering on one leg (3 sets of 10-12)', cat: 'strength' },
-      { text: 'Ankle mobility before and after training', cat: 'stretch' },
-    ],
-  },
-  hip_groin: {
-    label: 'Hip and groin',
-    why: 'Adductors and hip flexors are worked on every kick and change of direction — among the areas most prone to overuse injuries in amateur football. Adductor strengthening in particular has solid scientific evidence behind it.',
-    exercises: [
-      { text: 'Isometric adductor strengthening (3-4 sets of 8-10 second holds)', cat: 'strength' },
-      { text: 'Hip mobility in all directions', cat: 'stretch' },
-      { text: 'Hip flexor strengthening with a band (2-3 sets of 12-15)', cat: 'strength' },
-      { text: 'Side plank with adductor squeeze, Copenhagen-style (2-3 sets of 6-8 per side)', cat: 'strength' },
-      { text: 'Lateral band walks (2-3 sets of 12-15 steps per side)', cat: 'strength' },
-    ],
-  },
-  lower_back: {
-    label: 'Lower back',
-    why: 'A strong lower back and core stabilize the rest of the body — many leg problems start from an unstable base higher up, not from the leg itself.',
-    exercises: [
-      { text: 'Plank (2-3 sets of 20-30 seconds)', cat: 'strength' },
-      { text: 'Bird-dog: on all fours, extend opposite arm and leg (2-3 sets of 8-10 per side)', cat: 'strength' },
-      { text: 'Gentle lower back mobility lying down', cat: 'stretch' },
-      { text: 'Side plank (2-3 sets of 15-20 seconds per side)', cat: 'strength' },
-      { text: 'Two-leg glute bridge (3 sets of 12-15)', cat: 'strength' },
-    ],
-  },
-  shoulder_arm: {
-    label: 'Shoulder and arm',
-    why: 'A goalkeeper\'s shoulder works constantly overhead, on clearances and dives — rotator cuff and scapular stability is what prevents overload building up over time.',
-    exercises: [
-      { text: 'External rotation with a band, elbow tucked at your side (2-3 sets of 12-15)', cat: 'strength' },
-      { text: 'Scapular strengthening: squeeze shoulder blades together and hold (2-3 sets of 10, 5-second hold)', cat: 'hold' },
-      { text: 'Codman pendulum for shoulder mobility', cat: 'stretch' },
-      { text: 'Controlled lateral raises below shoulder height (2-3 sets of 12)', cat: 'strength' },
-      { text: 'Isometric holds in internal and external rotation (15-20 second holds, 3-4 times)', cat: 'hold' },
-    ],
-  },
-  hand_wrist: {
-    label: 'Hand and wrist',
-    why: 'Falls onto an open hand and repeated catches put the wrist and fingers under stress — grip strength and mobility are the first defense against sprains that keep coming back.',
-    exercises: [
-      { text: 'Grip strengthening with a soft ball (2-3 sets of 15)', cat: 'strength' },
-      { text: 'Active wrist mobility in every direction', cat: 'stretch' },
-      { text: 'Wrist strengthening with a light band, all directions (2-3 sets of 12-15)', cat: 'strength' },
-      { text: 'Knuckle push-ups instead of flat palm, if comfortable (2-3 sets of 8-10)', cat: 'strength' },
-      { text: 'Pinch exercises between thumb and fingers', cat: 'strength' },
-    ],
-  },
-};
 
 const injuryScenariosIT = [
   { icon: Zap, label: 'Fitta improvvisa durante uno scatto', region: 'thigh', tag: 'acute' },
   { icon: Shield, label: 'Contrasto o colpo diretto', region: 'thigh', tag: 'contact' },
   { icon: Footprints, label: 'Atterrato male o storto la caviglia', region: 'ankle_foot', tag: 'acute' },
   { icon: RotateCw, label: 'Torsione al ginocchio', region: 'knee', tag: 'acute' },
-];
-const injuryScenariosEN = [
-  { icon: Zap, label: 'Sudden sharp pain during a sprint', region: 'thigh', tag: 'acute' },
-  { icon: Shield, label: 'Tackle or direct blow', region: 'thigh', tag: 'contact' },
-  { icon: Footprints, label: 'Landed badly or twisted your ankle', region: 'ankle_foot', tag: 'acute' },
-  { icon: RotateCw, label: 'Twisted your knee', region: 'knee', tag: 'acute' },
 ];
 
 // Prevenzione, parte 2: per ogni zona quanto spesso allenarla, un test rapido per capire da che
@@ -2549,80 +1473,6 @@ const preventionExtrasIT = {
   },
 };
 
-const preventionExtrasEN = {
-  ankle_foot: {
-    dose: 'When: 2–3 times a week, 10 minutes. Balance work can be done every day.',
-    test: { title: 'Eyes-closed balance', how: 'Stand on one leg with arms crossed, close your eyes and count how long you last without putting the other foot down. Then switch legs.', check: 'Compare both sides: if one ankle gives way much sooner, that is the one to work on most.' },
-    tips: [
-      'If you have sprained it before, balance work matters even more: the risk of doing it again is higher in the following months.',
-      'Boots that suit the surface: studs that are too long on artificial turf can lock your foot when you change direction.',
-      'Repeated sprains? Ask a professional whether tape or an ankle brace makes sense for matches.',
-    ],
-  },
-  knee: {
-    dose: 'When: 2–3 times a week. Squats and bridges also work well inside your warm-up.',
-    test: { title: 'Single-leg squat in the mirror', how: 'In front of a mirror, slowly lower into a half squat on one leg and come back up. Repeat 5 times per side.', check: 'Watch your knee: it should stay in line with your foot. If it drifts inwards, focus on glutes and hip strength.' },
-    tips: [
-      'Land softly from jumps: knees bent and in line with your toes, never caving inwards.',
-      'When changing direction, lower your centre of gravity and shorten your steps before turning.',
-      'Build up jumps and sprints gradually, especially after a break (pre-season, holidays).',
-    ],
-  },
-  thigh: {
-    dose: 'When: Nordics 1–2 times a week (a few reps are enough), the rest 2–3 times.',
-    test: { title: 'Single-leg bridge', how: 'Lying down, heel on a chair or step and the other leg up: lift your hips and lower them. Count how many reps you do per side until tired.', check: 'Compare sides: a clear difference between your legs is something to work on.' },
-    tips: [
-      'The Nordic is one of the most studied exercises for preventing hamstring strains. Soreness in the first days is normal: start with a few reps.',
-      'Don\'t go from zero to all-out sprints: bring fast running back a little at a time, week by week.',
-      'Always warm up well before sprints and shots: they are the moves where thighs get hurt most often.',
-    ],
-  },
-  calf_region: {
-    dose: 'When: 2–3 times a week. Calf raises can be done every day.',
-    test: { title: 'Single-leg calf raise', how: 'Standing on one leg, one hand on the wall only for balance, rise onto your toes and lower at a steady pace. Count your reps per side.', check: 'Compare sides: if one leg does far fewer, that is the one to strengthen.' },
-    tips: [
-      'Increase running gradually, especially at the start of the season or when you change surface.',
-      'Frequent cramps? Check hydration, sleep and how much you are training.',
-      'Pain along the shin that gets worse when running: cut down on impacts and jumps, and get it checked if it doesn\'t settle.',
-    ],
-  },
-  hip_groin: {
-    dose: 'When: 2–3 times a week. The Copenhagen 1–2 times, with a few reps.',
-    test: { title: 'Ball between the knees', how: 'Lying on your back with knees bent, put a ball between your knees and squeeze it hard for 5 seconds.', check: 'If you feel groin pain, don\'t ignore it: reduce your load and talk to a professional.' },
-    tips: [
-      'The Copenhagen is one of the most studied exercises for preventing groin problems in football: start with the short version, knee supported.',
-      'Long kicks and changes of direction load the adductors heavily: don\'t overdo shooting when you are cold.',
-      'Groin discomfort that comes back every session shouldn\'t be "played through": the sooner you deal with it, the shorter it lasts.',
-    ],
-  },
-  lower_back: {
-    dose: 'When: 3 times a week, even 10 minutes at the end of training.',
-    test: { title: 'Plank', how: 'On forearms and toes, body straight from head to heels: hold as long as you can keep the position without arching your back.', check: 'As an indicative reference, one clean minute is a good level. If your back hurts, stop.' },
-    tips: [
-      'A stable trunk makes shots and challenges more effective, and protects your back.',
-      'Before playing, don\'t sit still for long: move around and do some mobility work.',
-      'Back pain with tingling or weakness in the legs: get it checked soon.',
-    ],
-  },
-  shoulder_arm: {
-    dose: 'When: 2 times a week, more often if you are a goalkeeper.',
-    test: { title: 'Rotation with elbow at your side', how: 'Elbow bent to 90° and resting against your side: rotate your forearm outwards as far as you can without lifting the elbow. Do it with both arms.', check: 'Compare range and discomfort between sides: a stiffer or sore shoulder is the one to train.' },
-    tips: [
-      'Especially for goalkeepers: dives and claims put a lot of stress on the shoulder.',
-      'When you fall, try to roll instead of landing on your hand with a straight arm.',
-      'Strengthen the muscles between your shoulder blades too, not just the front: the shoulder works better in balance.',
-    ],
-  },
-  hand_wrist: {
-    dose: 'When: 2 times a week; goalkeepers before every session too.',
-    test: { title: 'Grip comparison', how: 'Squeeze a soft ball hard 10 times with one hand, then with the other.', check: 'Less strength or discomfort on one side? That wrist needs strengthening; if it hurts at rest too, get it checked.' },
-    tips: [
-      'Goalkeepers: gloves in the right size and well-protected fingers (tape if you have had sprains before).',
-      'When you fall, avoid landing on an outstretched hand: roll onto your shoulder.',
-      'A swollen or "bent" finger after a ball hit shouldn\'t be pulled: get it checked.',
-    ],
-  },
-};
 
 // Riscaldamento preventivo: 3 parti come nei programmi di riscaldamento studiati nel calcio
 // (corsa di attivazione, forza/equilibrio/salti, corsa finale). Esercizi generici, parole nostre.
@@ -2647,38 +1497,12 @@ const warmupRoutineIT = [
   ] },
 ];
 
-const warmupRoutineEN = [
-  { part: 'Activation', minutes: 5, exercises: [
-    { text: `Easy jog with hip out and hip in (2 times there and back)`, cat: 'run', howTo: `Jog slowly over 15-20 metres: on each step lift a knee and open it outwards on the way there, then bring it inwards on the way back. It warms up hips and groin before faster moves.` },
-    { text: `Sideways and crossover running (2 times there and back)`, cat: 'run', howTo: `Run sideways with side steps, then crossing your legs in front and behind, knees slightly bent. It prepares ankles and hips for the lateral moves of a match.` },
-    { text: `High knees and heel kicks (2 times there and back)`, cat: 'run', howTo: `Alternate high knees and heels to your bottom over 15-20 metres, with quick contacts and an upright trunk. It raises the temperature of thigh and calf muscles.` },
-  ] },
-  { part: 'Strength, balance and jumps', minutes: 8, exercises: [
-    { text: `Front plank (3 sets of 20-30 seconds)`, cat: 'hold', howTo: `Rest on forearms and toes, body straight from head to heels and tummy braced. Don't let your hips sag: fewer seconds done well is better.` },
-    { text: `Side plank (2 sets of 20 seconds per side)`, cat: 'hold', howTo: `On one forearm, elbow under the shoulder, lift your hips until your body is in line. It trains the side muscles of trunk and hip that keep you stable in challenges.` },
-    { text: `Nordic curl (1 set of 3-5)`, cat: 'strength', howTo: `Kneeling, with a teammate holding your ankles, lower yourself forwards as slowly as possible, braking with the muscles at the back of your thigh; catch yourself with your hands and come back up. A few good reps are enough.` },
-    { text: `Single-leg balance passing the ball (2 sets of 30 seconds per side)`, cat: 'balance', howTo: `Balancing on one leg with a soft knee, pass a ball from hand to hand or swap it with a teammate. Taking your attention away trains ankle and knee reflexes.` },
-    { text: `Squat to toe raise (2 sets of 10)`, cat: 'strength', howTo: `Squat down with your knees in line with your toes, then come up and rise onto your toes. Make sure your knees never cave inwards.` },
-    { text: `Jumps with soft landing (2 sets of 8-10)`, cat: 'strength', howTo: `Jump up or sideways and land on the balls of your feet with knees bent and in line with your feet, pausing briefly before the next jump. You learn to land in the way that protects your knee.` },
-    { text: `Short Copenhagen (1 set of 5 per side)`, cat: 'strength', howTo: `Lying on your side, rest the inside of your top knee on a bench or a teammate's hands and lift your hips; lower slowly. It strengthens the adductors, your groin muscles.` },
-  ] },
-  { part: 'Final running', minutes: 3, exercises: [
-    { text: `Build-up run to match speed (2 times over 30-40 metres)`, cat: 'run', howTo: `Start slowly and speed up gradually to close to match pace, then slow down calmly. It prepares your muscles for real sprints.` },
-    { text: `Controlled changes of direction (2 times there and back)`, cat: 'run', howTo: `Run 4-5 steps, plant your outside foot with the knee in line and change direction, alternating sides. Quality of the plant matters more than speed.` },
-  ] },
-];
 
 const playerPositionsIT = [
   { key: 'portiere', label: 'Portiere', tip: 'Per un portiere contano più i tuffi e gli atterraggi che la corsa pura: prima di sentirti pronto, assicurati di tollerare bene cadute e atterraggi controllati sul lato infortunato, non solo la corsa in linea.' },
   { key: 'difensore', label: 'Difensore', tip: 'Da difensore affronti molti contrasti e duelli aerei: oltre alla corsa, testa la tenuta durante contatti fisici controllati prima di sentirti davvero pronto.' },
   { key: 'centrocampista', label: 'Centrocampista', tip: 'Un centrocampista copre più chilometri di chiunque altro in campo: la resistenza su sforzi ripetuti conta quanto la velocità pura — non fermarti al primo sprint riuscito.' },
   { key: 'attaccante', label: 'Attaccante', tip: 'Da attaccante scatti brevi e accelerazioni improvvise sono il tuo pane quotidiano: assicurati di tollerare bene sprint ripetuti e cambi di ritmo esplosivi, non solo la corsa continua.' },
-];
-const playerPositionsEN = [
-  { key: 'portiere', label: 'Goalkeeper', tip: 'For a goalkeeper, diving and landing matter more than pure running: before you feel ready, make sure you tolerate falls and controlled landings on the injured side well, not just running in a straight line.' },
-  { key: 'difensore', label: 'Defender', tip: 'As a defender you face a lot of tackles and aerial duels: beyond running, test how you hold up during controlled physical contact before you feel truly ready.' },
-  { key: 'centrocampista', label: 'Midfielder', tip: 'A midfielder covers more distance than anyone else on the pitch: endurance over repeated efforts matters as much as pure speed — don\'t stop at the first successful sprint.' },
-  { key: 'attaccante', label: 'Forward', tip: 'As a forward, short bursts and sudden accelerations are your daily bread: make sure you tolerate repeated sprints and explosive changes of pace well, not just continuous running.' },
 ];
 
 const playerLevelsIT = [
@@ -2687,441 +1511,11 @@ const playerLevelsIT = [
   { key: 'dilettanti', label: 'Dilettanti' },
   { key: 'semipro', label: 'Semi-pro / Pro' },
 ];
-const playerLevelsEN = [
-  { key: 'giovanili', label: 'Youth' },
-  { key: 'amatoriale', label: 'Amateur' },
-  { key: 'dilettanti', label: 'Competitive amateur' },
-  { key: 'semipro', label: 'Semi-pro / Pro' },
-];
 
-const regionRoleExercisesIT = {
-  ankle_foot: {
-    portiere: { why: 'Nei tuffi la caviglia assorbe il carico in appoggio instabile — la tecnica di atterraggio conta quanto la forza.', exercises: [
-      { text: `Tecnica di atterraggio da un tuffo laterale, caviglia stabile all'impatto (3 serie da 5 per lato)`, cat: 'balance', howTo: `Simula un tuffo laterale da fermo o da un passo, atterrando con la caviglia allineata sotto il ginocchio senza cedere verso l'interno. Il controllo nell'ultimo istante prima dell'atterraggio conta più della spinta stessa.` },
-      { text: `Spinta esplosiva laterale da fermo (3 serie da 5 per lato)`, cat: 'strength', howTo: `Da fermo, spingi esplosivamente di lato come per iniziare un tuffo, caricando sulla gamba d'appoggio e tornando subito in posizione. Ricostruisce la potenza di spinta della caviglia senza il rischio dell'atterraggio vero e proprio.` },
-      { text: `Equilibrio monopodalico su superficie instabile (3 volte da 20-30 secondi)`, cat: 'balance', howTo: `Stai in equilibrio su una gamba sola su un cuscinetto propriocettivo o una superficie morbida, con il ginocchio leggermente piegato. Riallena i piccoli aggiustamenti automatici che servono a reggere un appoggio instabile durante un tuffo.` },
-      { text: `Salti laterali da un punto all'altro, atterraggio controllato (3 serie da 8)`, cat: 'balance', howTo: `Salta lateralmente da un piede all'altro tra due punti a circa 40-50 cm di distanza, atterrando ogni volta con la caviglia stabile prima di ripartire subito nell'altra direzione. Riproduce il carico laterale ripetuto tipico del reparto portieri, a un ritmo più vicino a quello di una partita.` },
-    ]},
-    difensore: { why: 'Nei duelli aerei l\'atterraggio spesso avviene su un solo piede, magari in contatto — la caviglia deve reggere il carico anche fuori equilibrio.', exercises: [
-      { text: `Tecnica di atterraggio da un colpo di testa, un piede solo (3 serie da 6 per lato)`, cat: 'balance', howTo: `Salta come per un colpo di testa e atterra controllato su una gamba sola, piegando leggermente ginocchio e anca per assorbire l'impatto. È lo stesso schema motorio di un duello aereo reale, senza l'avversario a complicare l'atterraggio.` },
-      { text: `Affondi laterali con controllo della caviglia (3 serie da 10 per lato)`, cat: 'strength', howTo: `Esegui un affondo laterale ampio, spingendo il bacino indietro e mantenendo il piede della gamba di lavoro ben piantato senza cedimenti verso l'interno. Rinforza la caviglia nella posizione di carico laterale tipica di un contrasto.` },
-      { text: `Stabilità della caviglia sotto leggera spinta esterna (3 serie da 8)`, cat: 'balance', howTo: `In equilibrio su una gamba, fatti dare piccole spinte impreviste da un compagno su spalle o bacino e resisti senza perdere l'appoggio. Allena la reazione automatica della caviglia al contatto fisico imprevisto di un duello.` },
-      { text: `Salto e atterraggio in contrasto simulato (3 serie da 6 per lato)`, cat: 'balance', howTo: `Salta per un colpo di testa mentre un compagno esercita un leggero contatto a metà salto, poi atterra controllando la caviglia nonostante lo squilibrio ricevuto. È il passo successivo rispetto all'atterraggio pulito da solo, perché introduce l'imprevedibilità reale di un duello.` },
-    ]},
-    centrocampista: { why: 'Frenate e ripartenze ripetute per novanta minuti mettono la caviglia sotto stress cumulativo, non solo un singolo picco di carico.', exercises: [
-      { text: `Tecnica di frenata e ripartenza ripetuta (6-8 ripetizioni)`, cat: 'run', howTo: `Corri per alcuni metri, frena in modo controllato piantando bene l'appoggio e riparti subito nella stessa o in un'altra direzione. Allena la caviglia a reggere lo stesso gesto molte volte di fila, come accade davvero in partita.` },
-      { text: `Equilibrio monopodalico con leggero affaticamento pregresso (3 serie da 20 secondi)`, cat: 'balance', howTo: `Dopo una breve serie di corsa o salti, mettiti subito in equilibrio su una gamba sola. L'equilibrio quando sei già un po' affaticato conta davvero al 70' di una partita, non quello a freddo.` },
-      { text: `Mobilità della caviglia in tutte le direzioni, a fine sessione (2 minuti)`, cat: 'stretch', howTo: `A fine allenamento, muovi attivamente la caviglia in flessione, estensione e circonduzione in entrambe le direzioni. Una caviglia che recupera mobilità dopo lo sforzo tollera meglio il carico cumulativo di allenamenti ravvicinati.` },
-      { text: `Cambi di ritmo su percorso a navetta (5-6 andate e ritorni)`, cat: 'run', howTo: `Su un tratto di 10-15 metri, alterna un ritmo di corsa blanda a un'accelerazione breve e un rallentamento controllato, ripetendo avanti e indietro. Riproduce i continui cambi di intensità che una caviglia da centrocampista deve reggere per novanta minuti.` },
-    ]},
-    attaccante: { why: 'Il cambio di direzione esplosivo per superare un avversario carica la caviglia lateralmente in modo brusco.', exercises: [
-      { text: `Tecnica di cambio di direzione esplosivo, taglio a 45° (3 serie da 6 per lato)`, cat: 'run', howTo: `Corri qualche passo, poi taglia bruscamente a circa 45 gradi spingendo con decisione sulla gamba esterna, mantenendo la caviglia stabile nell'istante del cambio. È il gesto che più spesso mette a rischio la caviglia di un attaccante in un dribbling.` },
-      { text: `Reattività: parti in scatto dopo un segnale imprevisto (5-6 ripetizioni)`, cat: 'run', howTo: `Resta fermo o in leggero movimento e scatta appena un compagno ti dà un segnale visivo o vocale imprevisto. Allena la caviglia a reggere un'accelerazione improvvisa senza il tempo di prepararsi, come capita davvero contro un difensore.` },
-      { text: `Rinforzo con elastico in tutte le direzioni (2-3 serie da 12 per direzione)`, cat: 'strength', howTo: `Con un elastico attorno all'avampiede, muovi il piede contro resistenza in flessione, estensione e verso l'interno/esterno. Rinforza in modo mirato i muscoli che stabilizzano la caviglia nei cambi di direzione rapidi.` },
-      { text: `Slalom stretto tra ostacoli a ritmo di gara (4-5 passaggi)`, cat: 'run', howTo: `Disponi 4-5 coni molto ravvicinati e superali con cambi di direzione rapidi, mantenendo il ritmo il più vicino possibile a quello di una vera azione offensiva. Allena la caviglia a stabilizzarsi ripetutamente in poco spazio e in poco tempo.` },
-    ]},
-  },
-  knee: {
-    portiere: { why: 'La spinta laterale per il tuffo carica il ginocchio d\'appoggio in modo asimmetrico e improvviso.', exercises: [
-      { text: `Tecnica di spinta laterale per il tuffo, ginocchio allineato (3 serie da 5 per lato)`, cat: 'balance', howTo: `Simula la spinta laterale del tuffo controllando che il ginocchio della gamba d'appoggio resti allineato con piede e anca, senza cedere verso l'interno. È il controllo tecnico che protegge il ginocchio nel gesto più ripetuto del ruolo.` },
-      { text: `Squat monopodalico controllato (3 serie da 8 per lato)`, cat: 'strength', howTo: `Scendi in squat su una gamba sola, il più lentamente possibile, mantenendo il ginocchio allineato sopra il piede. Ricostruisce la forza e il controllo necessari a reggere da soli il peso del corpo nella spinta del tuffo.` },
-      { text: `Rinforzo del gluteo medio con elastico (2-3 serie da 15)`, cat: 'strength', howTo: `Con un elastico sopra le ginocchia, allontana lateralmente la gamba mantenendo il bacino stabile e il busto fermo. Un gluteo medio forte è ciò che impedisce al ginocchio di cedere verso l'interno durante la spinta.` },
-      { text: `Affondo laterale con spinta di ritorno esplosiva (3 serie da 6 per lato)`, cat: 'strength', howTo: `Esegui un affondo laterale ampio e, dal punto più basso, spingi con decisione per tornare in posizione eretta. Riproduce in modo più dinamico e vicino al gesto reale la spinta laterale usata per il tuffo.` },
-    ]},
-    difensore: { why: 'Nel contrasto il ginocchio spesso lavora in posizione flessa e ruotata contemporaneamente — la tecnica riduce il rischio più della sola forza.', exercises: [
-      { text: `Tecnica di affondo nel contrasto, ginocchio mai oltre la punta del piede (3 serie da 8 per lato)`, cat: 'balance', howTo: `Esegui un affondo in avanti come per intervenire in un contrasto, controllando che il ginocchio non superi mai la punta del piede e resti allineato. Riduce il carico torsionale sul ginocchio nel momento del contatto.` },
-      { text: `Step-up controllati (3 serie da 10 per lato)`, cat: 'strength', howTo: `Sali su un gradino o un rialzo con una gamba sola, spingendo con il tallone e controllando la discesa altrettanto lentamente. Rinforza il ginocchio nel range di movimento usato quando ti stacchi da terra in un contrasto.` },
-      { text: `Stabilità in appoggio singolo con perturbazione (3 serie da 8)`, cat: 'balance', howTo: `In equilibrio su una gamba, fatti dare piccole spinte impreviste mentre mantieni il ginocchio leggermente piegato e stabile. Allena la reazione del ginocchio a un carico improvviso e non allineato, come in un contrasto reale.` },
-      { text: `Cambio di direzione con contatto simulato sulla gamba d'appoggio (3 serie da 6 per lato)`, cat: 'balance', howTo: `Cambia direzione di corsa mentre un compagno applica un leggero contatto sulla gamba d'appoggio nell'istante dell'appoggio a terra. Allena il ginocchio a restare stabile anche quando il contrasto arriva proprio mentre il peso è su una gamba sola.` },
-    ]},
-    centrocampista: { why: 'Decine di decelerazioni ripetute in una partita sollecitano il ginocchio più del numero di sprint in sé.', exercises: [
-      { text: `Tecnica di decelerazione ripetuta in tre appoggi (6-8 ripetizioni)`, cat: 'run', howTo: `Corri e frena distribuendo il rallentamento su tre appoggi successivi invece che su uno solo, piegando progressivamente le ginocchia. Riduce il picco di carico su un singolo ginocchio su tante frenate ripetute in partita.` },
-      { text: `Squat controllati ad alto volume (3 serie da 15)`, cat: 'strength', howTo: `Esegui squat a corpo libero con tecnica controllata, puntando su un numero di ripetizioni più alto del solito piuttosto che sul carico. Costruisce la resistenza muscolare attorno al ginocchio necessaria a reggere sforzi ripetuti per novanta minuti.` },
-      { text: `Resistenza in appoggio monopodalico (3 serie da 30 secondi)`, cat: 'hold', howTo: `Mantieni l'equilibrio su una gamba sola il più a lungo possibile con tecnica corretta, ripetendo più serie. Un ginocchio che regge bene un appoggio prolungato tollera meglio l'affaticamento accumulato nella ripresa.` },
-      { text: `Corsa con cambi di ritmo e frenate ravvicinate (8-10 minuti)`, cat: 'run', howTo: `Alterna tratti di corsa blanda a brevi accelerazioni seguite da frenate controllate, per una durata simile a quella di un vero sforzo prolungato in partita. Allena il ginocchio a reggere decelerazioni ripetute quando la fatica comincia a farsi sentire.` },
-    ]},
-    attaccante: { why: 'Il perno su un piede solo per proteggere palla o saltare l\'avversario mette il ginocchio sotto torsione.', exercises: [
-      { text: `Tecnica di perno su un piede solo, controllato (3 serie da 6 per lato)`, cat: 'balance', howTo: `Ruota il corpo attorno a una gamba d'appoggio ferma, come per proteggere il pallone o saltare un avversario, mantenendo il ginocchio allineato durante la rotazione. Il controllo della torsione riduce il carico rotazionale improvviso sul ginocchio.` },
-      { text: `Salti con atterraggio stabile su una gamba (3 serie da 6 per lato)`, cat: 'balance', howTo: `Salta in avanti o lateralmente e atterra su una gamba sola, assorbendo l'impatto piegando ginocchio e anca senza far cedere il ginocchio verso l'interno. Ricostruisce la capacità di atterrare in sicurezza dopo un salto o un contrasto aereo.` },
-      { text: `Rinforzo eccentrico del quadricipite (2-3 serie da 8-10)`, cat: 'strength', howTo: `Scendi molto lentamente in uno squat o affondo, enfatizzando la fase di discesa più che quella di risalita. Il controllo eccentrico del quadricipite è ciò che frena il ginocchio nei gesti di decelerazione e cambio di direzione.` },
-      { text: `Dribbling con cambio di appoggio rapido (5-6 sequenze)`, cat: 'balance', howTo: `Conduci il pallone cambiando rapidamente l'appoggio da una gamba all'altra come per superare un avversario immaginario, curando che il ginocchio resti stabile a ogni cambio. Riproduce il carico specifico del dribbling in velocità.` },
-    ]},
-  },
-  thigh: {
-    portiere: { why: 'La spinta esplosiva da fermo per il tuffo richiede potenza immediata, senza una vera fase di preparazione.', exercises: [
-      { text: `Tecnica di spinta esplosiva da fermo (5-6 ripetizioni)`, cat: 'strength', howTo: `Da fermo, spingi con la massima decisione verso un lato come per lanciarti in un tuffo, senza alcun passo di rincorsa. Ricostruisce la capacità della coscia di generare potenza immediata, senza tempo per caricare il movimento.` },
-      { text: `Affondi con enfasi sulla fase di spinta (3 serie da 8 per lato)`, cat: 'strength', howTo: `Esegui un affondo e, dal punto più basso, spingi con decisione per tornare in piedi il più rapidamente possibile. Allena proprio la fase esplosiva del gesto, quella più vicina alla spinta reale del tuffo.` },
-      { text: `Nordic curl assistito (2-3 serie da 5-6)`, cat: 'strength', howTo: `In ginocchio con le caviglie bloccate da un compagno, scendi in avanti il più lentamente possibile, aiutandoti con le mani solo quando serve davvero. Rinforza i muscoli posteriori della coscia nella loro funzione di frenata, importante quanto la spinta.` },
-      { text: `Salti in lunghezza da fermo, atterraggio controllato (4-5 ripetizioni)`, cat: 'strength', howTo: `Da fermo, salta in avanti il più lontano possibile e atterra in equilibrio su entrambi i piedi, piegando le ginocchia per assorbire l'impatto. Allena la stessa potenza esplosiva della coscia richiesta dal tuffo, con un gesto più semplice da controllare.` },
-    ]},
-    difensore: { why: 'Lo stacco per il duello aereo è un gesto esplosivo che carica la coscia in modo simile a un salto verticale puro.', exercises: [
-      { text: `Tecnica di stacco per il duello aereo, spinta bilanciata (5-6 ripetizioni)`, cat: 'strength', howTo: `Salta verticalmente come per un colpo di testa, spingendo in modo bilanciato con entrambe le gambe e curando il tempismo dello stacco. Una spinta bilanciata riduce il sovraccarico su una singola coscia nei duelli ripetuti.` },
-      { text: `Squat con salto controllato (3 serie da 6)`, cat: 'strength', howTo: `Scendi in squat e salta verticalmente con decisione, atterrando in modo controllato e ammortizzato. Ricostruisce la potenza della coscia nel gesto di stacco, con un atterraggio più semplice da gestire rispetto al duello reale.` },
-      { text: `Ponte glutei/hamstring (3 serie da 12-15)`, cat: 'strength', howTo: `Sdraiato supino con i talloni appoggiati a terra, solleva il bacino contraendo glutei e parte posteriore della coscia, poi scendi controllato. Rinforza la catena posteriore che partecipa allo stacco tanto quanto il quadricipite.` },
-      { text: `Duello aereo simulato con leggero contatto a mezz'aria (4-5 ripetizioni per lato)`, cat: 'strength', howTo: `Salta per un colpo di testa mentre un compagno esercita un leggerissimo contatto laterale durante il salto, così da abituare la coscia a stabilizzarsi anche quando l'equilibrio non è perfetto. Avvicina l'esercizio al duello aereo reale.` },
-    ]},
-    centrocampista: { why: 'Correre a intensità sostenuta per gran parte della partita è più una questione di resistenza muscolare che di velocità pura.', exercises: [
-      { text: `Tecnica di corsa a intensità sostenuta, passo efficiente (8-10 minuti a ritmo costante)`, cat: 'run', howTo: `Corri a un ritmo sostenuto ma sostenibile, curando un passo regolare ed efficiente piuttosto che il più veloce possibile. Allena la coscia a lavorare bene su sforzi prolungati, la vera richiesta del ruolo più che lo scatto isolato.` },
-      { text: `Affondi in circuito, alto volume (3 serie da 12 per lato)`, cat: 'strength', howTo: `Esegui affondi in successione, alternando le gambe, puntando su un volume alto di ripetizioni con tecnica ancora pulita. Costruisce la resistenza muscolare della coscia necessaria a reggere tanti gesti ripetuti senza calo di qualità.` },
-      { text: `Rinforzo eccentrico del quadricipite, discesa lenta (2-3 serie da 8-10)`, cat: 'strength', howTo: `Scendi molto lentamente in uno squat, contando alcuni secondi nella sola fase di discesa. La capacità di frenare il movimento in modo controllato è ciò che protegge la coscia quando la fatica aumenta a fine partita.` },
-      { text: `Corsa progressiva con variazioni di ritmo (10-12 minuti)`, cat: 'run', howTo: `Alterna alcuni minuti a ritmo blando a brevi tratti più veloci, senza mai arrivare allo sprint massimale, per una durata complessiva vicina a quella di un vero impegno di gara. Allena la coscia a passare da un'intensità all'altra senza perdere efficienza.` },
-    ]},
-    attaccante: { why: 'Decelerare subito dopo uno scatto massimale è spesso il momento più a rischio per la coscia, non lo scatto in sé.', exercises: [
-      { text: `Tecnica di decelerazione dopo lo scatto, tre appoggi controllati (5-6 ripetizioni)`, cat: 'run', howTo: `Scatta per alcuni metri e frena distribuendo il rallentamento su tre appoggi progressivamente più corti, invece di fermarti di colpo. Decelerare bene, non solo accelerare bene, è ciò che protegge davvero la coscia di un attaccante.` },
-      { text: `Accelerazione esplosiva da fermo (5-6 ripetizioni da 10 metri)`, cat: 'run', howTo: `Parti da fermo e accelera il più rapidamente possibile per circa 10 metri, recuperando bene tra una ripetizione e l'altra. Ricostruisce la potenza esplosiva della coscia nello scatto, il gesto offensivo più tipico del ruolo.` },
-      { text: `Nordic curl assistito (2-3 serie da 5-6)`, cat: 'strength', howTo: `In ginocchio con le caviglie bloccate, scendi in avanti il più lentamente possibile, resistendo con i muscoli posteriori della coscia. Un buon controllo eccentrico qui riduce nettamente il rischio dello stiramento nella fase di decelerazione dopo lo scatto.` },
-      { text: `Scatto e frenata su segnale improvviso (5-6 ripetizioni)`, cat: 'run', howTo: `Scatta al massimo e, a un segnale imprevisto di un compagno, frena il più rapidamente possibile mantenendo il controllo. Riproduce la combinazione reale di accelerazione e decelerazione improvvisa che mette più a rischio la coscia in partita.` },
-    ]},
-  },
-  calf_region: {
-    portiere: { why: 'Il polpaccio genera la spinta laterale esplosiva per coprire distanza nel tuffo in pochissimo tempo.', exercises: [
-      { text: `Tecnica di spinta esplosiva laterale dal polpaccio (3 serie da 5 per lato)`, cat: 'strength', howTo: `Simula la spinta laterale del tuffo concentrandoti sulla spinta finale del polpaccio contro il terreno, non solo sulla gamba nel complesso. È l'ultimo elemento che genera velocità nel tuffo, spesso trascurato rispetto ad anca e ginocchio.` },
-      { text: `Calf raises esplosivi (3 serie da 10)`, cat: 'strength', howTo: `Sali sulle punte dei piedi il più velocemente possibile e scendi in modo controllato, ripetendo con ritmo esplosivo. Costruisce la potenza rapida del polpaccio necessaria alla spinta immediata del tuffo.` },
-      { text: `Equilibrio su una gamba con piccoli rimbalzi (3 serie da 15 secondi)`, cat: 'balance', howTo: `In equilibrio su una gamba, esegui piccoli rimbalzi sulle punte dei piedi mantenendo il controllo della caviglia. Allena il polpaccio a lavorare in modo reattivo sotto carico instabile, come nell'istante prima di un tuffo.` },
-      { text: `Balzi laterali brevi, massima rapidità (3 serie da 6 per lato)`, cat: 'run', howTo: `Esegui piccoli balzi laterali da un piede all'altro, restando il più vicino possibile al terreno e puntando sulla rapidità del contatto più che sulla distanza. Riproduce il ritmo esplosivo e reattivo del polpaccio richiesto per coprire la porta lateralmente.` },
-    ]},
-    difensore: { why: 'Lo stacco verticale per il colpo di testa dipende in gran parte dalla potenza del polpaccio nell\'ultimo istante prima del salto.', exercises: [
-      { text: `Tecnica di stacco verticale, spinta rapida dal polpaccio (5-6 ripetizioni)`, cat: 'strength', howTo: `Salta verticalmente enfatizzando la spinta finale delle caviglie e dei polpacci nell'ultimo istante prima di staccare da terra. È il dettaglio tecnico che spesso fa la differenza di qualche centimetro in un duello aereo.` },
-      { text: `Calf raises progressivi (3 serie da 15)`, cat: 'strength', howTo: `Sali sulle punte dei piedi con tecnica controllata, aumentando gradualmente il numero di ripetizioni nelle serie successive. Costruisce la base di forza del polpaccio necessaria a reggere stacchi ripetuti durante la partita.` },
-      { text: `Salti verticali ripetuti, atterraggio controllato (3 serie da 6)`, cat: 'strength', howTo: `Salta verticalmente più volte di fila, atterrando ogni volta in modo ammortizzato prima di risaltare. Allena il polpaccio a reggere il carico ripetuto di più duelli aerei ravvicinati, non solo uno isolato.` },
-      { text: `Salto da fermo su rialzo con spinta rapida (3 serie da 5)`, cat: 'strength', howTo: `Salta da fermo su un rialzo basso e stabile, atterrando con i piedi ben piantati e scendendo con controllo. Aggiunge un elemento di precisione all'esplosività del polpaccio, utile quando il colpo di testa richiede anche di staccare nel punto giusto.` },
-    ]},
-    centrocampista: { why: 'Correre a lungo in modo efficiente richiede un polpaccio che lavora bene anche quando è già affaticato.', exercises: [
-      { text: `Tecnica di corsa prolungata, contatto rapido col terreno (8-10 minuti)`, cat: 'run', howTo: `Corri a ritmo blando o moderato curando un contatto rapido e leggero del piede a terra, senza appoggiare troppo a lungo. Un contatto breve ed efficiente riduce lo stress cumulativo sul polpaccio durante una corsa prolungata.` },
-      { text: `Calf raises ad alto volume (3 serie da 20)`, cat: 'strength', howTo: `Sali e scendi sulle punte dei piedi con tecnica pulita, puntando su un numero alto di ripetizioni piuttosto che sulla velocità. Costruisce la resistenza muscolare del polpaccio necessaria a chilometri di corsa in una partita.` },
-      { text: `Salti su corda o simili, ritmo costante (2 minuti)`, cat: 'run', howTo: `Salta la corda (o simula il gesto) mantenendo un ritmo costante e regolare per tutta la durata. Allena il polpaccio a lavorare in modo efficiente e ripetitivo senza affaticarsi rapidamente.` },
-      { text: `Corsa in leggera salita, passo breve (6-8 minuti)`, cat: 'run', howTo: `Se hai a disposizione una leggera pendenza, corri in salita con passi brevi e rapidi; altrimenti simula lo stesso passo corto su piano. La salita aumenta il lavoro richiesto al polpaccio ad ogni appoggio, utile per costruire resistenza extra.` },
-    ]},
-    attaccante: { why: 'La prima falcata dopo il fermo è quella che decide se stacchi davvero dall\'avversario — dipende dalla potenza esplosiva del polpaccio.', exercises: [
-      { text: `Tecnica di prima falcata esplosiva da fermo (5-6 ripetizioni)`, cat: 'strength', howTo: `Da fermo, esegui la prima falcata di uno scatto concentrandoti sulla spinta immediata del polpaccio contro il terreno. La qualità di questo primo appoggio spesso decide se stacchi davvero dall'avversario o resti al suo fianco.` },
-      { text: `Calf raises eccentrici su una gamba (3 serie da 10-12)`, cat: 'strength', howTo: `Sali sulle punte con entrambe le gambe, poi scendi lentamente sulla sola gamba di lavoro, controllando bene la fase di discesa. Il controllo eccentrico su una gamba sola si avvicina di più al carico reale di uno scatto singolo.` },
-      { text: `Balzi orizzontali brevi, massima esplosività (3 serie da 5)`, cat: 'run', howTo: `Esegui piccoli balzi in avanti, uno dopo l'altro, cercando la massima distanza con un contatto a terra il più breve possibile. Allena la stessa esplosività orizzontale del polpaccio richiesta nella prima falcata di uno scatto.` },
-      { text: `Ripetute brevi con recupero incompleto (6-8 scatti da 10-15 metri)`, cat: 'run', howTo: `Esegui scatti brevi con un recupero più corto del solito tra una ripetizione e l'altra, così che il polpaccio lavori anche in condizione di leggero affaticamento. Riproduce gli scatti ravvicinati che capitano quando un'azione si ripete più volte in poco tempo.` },
-    ]},
-  },
-  hip_groin: {
-    portiere: { why: 'Il tuffo laterale richiede un\'apertura dell\'anca ampia e improvvisa, spesso oltre il range di movimento usato normalmente.', exercises: [
-      { text: `Tecnica di apertura dell'anca nel tuffo, controllata (3 serie da 6 per lato)`, cat: 'stretch', howTo: `Simula l'apertura dell'anca del tuffo laterale a velocità controllata, senza buttarti a terra, curando l'ampiezza del movimento. Allenare il gesto a velocità ridotta permette di costruire il range di movimento in sicurezza prima di riportarlo a piena velocità.` },
-      { text: `Mobilità dell'anca in tutte le direzioni (2-3 minuti)`, cat: 'stretch', howTo: `Muovi attivamente l'anca in flessione, estensione, apertura e rotazione, in entrambe le direzioni. Un'anca mobile tollera meglio l'ampiezza di movimento improvvisa richiesta dal tuffo laterale.` },
-      { text: `Rinforzo isometrico degli adduttori (3-4 serie da 8-10 secondi)`, cat: 'hold', howTo: `Stringi un pallone o un cuscino tra le ginocchia e spingi con decisione senza muovere le gambe, mantenendo la contrazione per alcuni secondi. Gli adduttori forti stabilizzano l'anca nel momento in cui si riporta la gamba dopo l'apertura del tuffo.` },
-      { text: `Affondo laterale ampio con ritorno controllato (3 serie da 6 per lato)`, cat: 'stretch', howTo: `Esegui un affondo laterale il più ampio possibile mantenendo il controllo, poi torna in posizione spingendo con l'anca e la gamba interessata. Lavora l'anca nello stesso range ampio del tuffo, ma con un ritmo più lento e gestibile.` },
-    ]},
-    difensore: { why: 'Il posizionamento nel contrasto richiede stabilità dell\'anca sotto pressione laterale diretta.', exercises: [
-      { text: `Tecnica di posizionamento nel contrasto, bacino stabile (3 serie da 8 per lato)`, cat: 'balance', howTo: `Assumi la posizione tipica del contrasto laterale, bacino basso e stabile, e mantieni la posizione per qualche secondo prima di tornare eretto. Un bacino stabile riduce il carico improvviso sull'anca quando il contatto arriva davvero.` },
-      { text: `Plank laterale con schiacciata dell'adduttore, tipo Copenhagen (2-3 serie da 6-8 per lato)`, cat: 'hold', howTo: `In plank laterale con la gamba superiore appoggiata su un rialzo, solleva la gamba inferiore verso quella superiore contraendo l'adduttore. Uno degli esercizi più efficaci per rinforzare l'inguine nella posizione di carico laterale del contrasto.` },
-      { text: `Cammino laterale con elastico (2-3 serie da 12-15 passi per lato)`, cat: 'strength', howTo: `Con un elastico sopra le caviglie, cammina lateralmente mantenendo una leggera flessione di anche e ginocchia. Rinforza i muscoli che stabilizzano l'anca nei movimenti laterali ripetuti tipici della fase difensiva.` },
-      { text: `Contrasto laterale simulato con resistenza di un compagno (3 serie da 6 per lato)`, cat: 'balance', howTo: `Affiancati a un compagno spalla contro spalla e spingi lateralmente in modo controllato mantenendo la posizione, poi cambia lato. Riproduce il carico reale di un contrasto laterale in modo progressivo e sicuro.` },
-    ]},
-    centrocampista: { why: 'Cambiare direzione decine di volte per partita richiede che anca e adduttori reggano il carico ripetuto, non solo un singolo sforzo.', exercises: [
-      { text: `Tecnica di cambio di direzione ripetuto, passo corto e controllato (6-8 ripetizioni)`, cat: 'run', howTo: `Cambia direzione più volte di fila su un percorso breve, usando passi corti e controllati invece di un unico taglio ampio. Un passo più corto riduce il carico su un singolo cambio di direzione quando la sequenza si ripete molte volte.` },
-      { text: `Rinforzo dei flessori dell'anca con elastico (2-3 serie da 12-15)`, cat: 'strength', howTo: `Con un elastico attorno alla caviglia, porta il ginocchio verso il petto contro resistenza, controllando anche il ritorno. I flessori dell'anca lavorano in continuazione nei cambi di direzione ripetuti di un centrocampista.` },
-      { text: `Mobilità dinamica dell'anca prima dello sforzo (2 minuti)`, cat: 'stretch', howTo: `Esegui slanci controllati della gamba in avanti, indietro e lateralmente, aumentando gradualmente l'ampiezza. Un'anca ben mobilizzata prima dello sforzo tollera meglio i tanti cambi di direzione di una partita.` },
-      { text: `Percorso a otto tra coni, ritmo sostenuto (4-5 giri)`, cat: 'run', howTo: `Disponi due coni a qualche metro di distanza e percorri un otto attorno ad essi a ritmo sostenuto, curando l'anca nei cambi di direzione continui. Riproduce da vicino il tipo di sforzo ripetuto e vario richiesto dal ruolo.` },
-    ]},
-    attaccante: { why: 'Il tiro potente nasce in gran parte dall\'apertura e chiusura rapida dell\'anca, non solo dalla gamba.', exercises: [
-      { text: `Tecnica di apertura dell'anca nel gesto del tiro, a vuoto (3 serie da 8 per lato)`, cat: 'stretch', howTo: `Simula il gesto del tiro a vuoto, senza pallone, concentrandoti sull'apertura e chiusura rapida dell'anca della gamba calciante. Allenare il gesto a vuoto permette di lavorare sull'ampiezza e la velocità senza il sovraccarico del contatto col pallone.` },
-      { text: `Rinforzo isometrico degli adduttori (3-4 serie da 8-10 secondi)`, cat: 'hold', howTo: `Stringi un pallone tra le ginocchia e spingi con decisione mantenendo la contrazione per alcuni secondi. Adduttori forti stabilizzano l'anca della gamba d'appoggio mentre l'altra gamba calcia con potenza.` },
-      { text: `Cammino laterale con elastico (2-3 serie da 12-15 passi per lato)`, cat: 'strength', howTo: `Con un elastico sopra le caviglie, cammina lateralmente con anche e ginocchia leggermente flesse. Rinforza la stabilità dell'anca anche nei movimenti laterali usati per smarcarsi o proteggere il pallone.` },
-      { text: `Tiro di potenza dopo corsa di avvicinamento (8-10 tiri)`, cat: 'strength', howTo: `Avvicinati al pallone con qualche passo di rincorsa e calcia con la massima potenza controllata, curando l'apertura dell'anca nel gesto completo. Riporta il lavoro isometrico e di mobilità fatto negli altri esercizi dentro il gesto reale e a piena velocità.` },
-    ]},
-  },
-  lower_back: {
-    portiere: { why: 'Il tuffo spesso combina torsione del busto e allungamento nello stesso istante — il core deve reggere entrambe le cose insieme.', exercises: [
-      { text: `Tecnica di torsione controllata nel tuffo, core attivo (3 serie da 6 per lato)`, cat: 'balance', howTo: `Simula la torsione del busto di un tuffo mantenendo il core attivo e contratto per tutta la durata del movimento. Un core attivo protegge la zona lombare quando torsione ed estensione avvengono nello stesso istante.` },
-      { text: `Plank con rotazione (3 serie da 8-10 per lato)`, cat: 'hold', howTo: `Da plank sugli avambracci, ruota il bacino verso un lato avvicinandolo al pavimento senza perdere l'allineamento generale, poi torna al centro e ripeti dall'altro lato. Allena il controllo della rotazione del busto mantenendo comunque stabilità.` },
-      { text: `Bird-dog (2-3 serie da 8-10 per lato)`, cat: 'balance', howTo: `In appoggio su mani e ginocchia, estendi contemporaneamente un braccio e la gamba opposta mantenendo la schiena piatta e stabile. Rinforza il controllo lombare nei movimenti che coinvolgono braccia e gambe insieme, come nel tuffo.` },
-      { text: `Estensione controllata del busto da proni (2-3 serie da 10)`, cat: 'strength', howTo: `Sdraiato a pancia in giù, solleva leggermente il busto contraendo i muscoli della zona lombare, senza forzare in iperestensione. Rinforza la capacità della zona lombare di reggere l'estensione del busto tipica dell'ultima fase del tuffo.` },
-    ]},
-    difensore: { why: 'Il salto per il colpo di testa richiede che il core resti stabile mentre il resto del corpo si estende verso l\'alto.', exercises: [
-      { text: `Tecnica di tenuta del core nel salto per il duello aereo (5-6 ripetizioni)`, cat: 'balance', howTo: `Salta verticalmente mantenendo il core attivo per tutta la durata del movimento, dalla spinta all'atterraggio. Un core stabile nel salto protegge la zona lombare quando il corpo si estende verso l'alto per il colpo di testa.` },
-      { text: `Plank (3 serie da 30 secondi)`, cat: 'hold', howTo: `Mantieni la posizione di plank sugli avambracci con schiena dritta e bacino allineato, senza farlo cadere né sollevarlo troppo. Costruisce la resistenza di base del core necessaria a proteggere la zona lombare durante tutta la partita.` },
-      { text: `Ponte glutei a due gambe (3 serie da 12-15)`, cat: 'strength', howTo: `Sdraiato supino con i piedi a terra, solleva il bacino contraendo i glutei fino ad allineare bacino, tronco e ginocchia. Glutei forti scaricano parte del lavoro che altrimenti ricadrebbe sulla zona lombare durante il salto.` },
-      { text: `Salto verticale con leggero contatto in volo (4-5 ripetizioni)`, cat: 'balance', howTo: `Salta verticalmente mentre un compagno esercita un leggerissimo contatto durante il volo, mantenendo il core attivo per restare stabile. Avvicina l'esercizio alla realtà del duello aereo, dove il contatto imprevisto è la norma.` },
-    ]},
-    centrocampista: { why: 'Mantenere una postura efficiente per novanta minuti, anche affaticati, è ciò che protegge la zona lombare a lungo termine.', exercises: [
-      { text: `Tecnica di postura sotto affaticamento, autocontrollo a metà sforzo (durante la sessione)`, cat: 'balance', howTo: `A metà di una sessione di corsa, fermati un istante e verifica consapevolmente la tua postura, raddrizzando bacino e schiena se necessario. Mantenere una buona postura anche quando la stanchezza sale è ciò che protegge davvero la zona lombare.` },
-      { text: `Plank ad alto volume (3 serie da 30-40 secondi)`, cat: 'hold', howTo: `Mantieni il plank per una durata leggermente superiore al solito, con tecnica pulita per tutta la serie. Costruisce la resistenza del core necessaria a mantenere la postura per novanta minuti, non solo per pochi secondi.` },
-      { text: `Bird-dog con leggero affaticamento pregresso (2-3 serie da 8-10 per lato)`, cat: 'balance', howTo: `Dopo una breve serie di corsa o salti, esegui subito il bird-dog controllando che la schiena resti stabile nonostante la fatica. Il controllo lombare quando sei già affaticato conta più di quello a freddo.` },
-      { text: `Corsa prolungata con controllo posturale (10-12 minuti)`, cat: 'run', howTo: `Corri a ritmo blando o moderato per una durata prolungata, controllando periodicamente che il busto non si inclini troppo in avanti man mano che la fatica aumenta. Allena direttamente la resistenza posturale nel contesto in cui conta di più.` },
-    ]},
-    attaccante: { why: 'La rotazione del busto nel tiro potente scarica forza importante sulla zona lombare in un solo gesto esplosivo.', exercises: [
-      { text: `Tecnica di rotazione del busto nel tiro, a vuoto e controllata (3 serie da 8 per lato)`, cat: 'balance', howTo: `Simula la rotazione del busto del tiro potente senza pallone, controllando il movimento sia nella fase di carico che di rilascio. Lavorare il gesto a vuoto permette di costruire ampiezza e controllo prima di riportarlo a piena potenza.` },
-      { text: `Plank con rotazione (3 serie da 8-10 per lato)`, cat: 'hold', howTo: `Da plank sugli avambracci, ruota il bacino verso un lato senza perdere l'allineamento generale, poi torna al centro e ripeti dall'altro lato. Allena lo stesso schema di rotazione controllata richiesto dal tiro, ma a intensità più bassa.` },
-      { text: `Rinforzo rotazionale del core con resistenza leggera (2-3 serie da 10 per lato)`, cat: 'strength', howTo: `Con un elastico o un peso leggero tenuto davanti al petto, ruota il busto da un lato all'altro mantenendo bacino e gambe stabili. Rinforza in modo specifico la muscolatura che genera e controlla la rotazione del tiro potente.` },
-      { text: `Tiro di potenza con enfasi sul controllo del busto (8-10 tiri)`, cat: 'strength', howTo: `Calcia con la massima potenza controllata, prestando attenzione a non lasciare che il busto ruoti in modo scomposto oltre il necessario. Riporta il controllo costruito negli esercizi precedenti dentro il gesto reale e a piena velocità.` },
-    ]},
-  },
-  shoulder_arm: {
-    portiere: { why: 'La spalla del portiere lavora sopra la testa nei rinvii e assorbe l\'impatto diretto nei tuffi laterali — potenza di lancio e stabilità nell\'atterraggio vanno allenate insieme.', exercises: [
-      { text: `Tecnica di rinvio progressivo, potenza controllata (8-10 ripetizioni)`, cat: 'strength', howTo: `Esegui rinvii con le mani aumentando gradualmente la potenza da un rinvio all'altro, senza forzare fin da subito al massimo. Costruire potenza in modo progressivo protegge la spalla nel gesto sopra la testa più ripetuto del ruolo.` },
-      { text: `Atterraggio controllato sul lato dopo un tuffo simulato (3 serie da 5 per lato)`, cat: 'balance', howTo: `Simula un tuffo laterale a bassa intensità e atterra controllando l'impatto con il lato del corpo, senza scaricare tutto il peso di colpo sulla spalla. La tecnica di caduta è ciò che protegge davvero la spalla dall'impatto ripetuto dei tuffi.` },
-      { text: `Rinforzo della cuffia dei rotatori con elastico (2-3 serie da 12-15)`, cat: 'strength', howTo: `Con un elastico, ruota l'avambraccio verso l'esterno mantenendo il gomito piegato e vicino al fianco. La cuffia dei rotatori stabilizza la spalla sia nel lancio sia nell'assorbire l'impatto di una caduta.` },
-      { text: `Lancio e presa a distanza crescente (10-12 ripetizioni)`, cat: 'strength', howTo: `Lancia il pallone a un compagno aumentando gradualmente la distanza tra un lancio e il successivo, curando la tecnica del gesto sopra la testa. Ricostruisce in modo progressivo la tolleranza della spalla al lancio a piena potenza.` },
-    ]},
-    difensore: { why: 'Nei duelli aerei e nei blocchi, la spalla assorbe contatto diretto — la stabilità conta quanto la forza pura.', exercises: [
-      { text: `Tecnica di blocco/schermatura con la spalla, controllata (3 serie da 8 per lato)`, cat: 'balance', howTo: `Simula il blocco o la schermatura di un avversario con la spalla a intensità controllata, mantenendo una posizione stabile. Allena la spalla a reggere un contatto diretto in modo tecnico piuttosto che passivo.` },
-      { text: `Rinforzo della scapola sotto leggero carico (2-3 serie da 12)`, cat: 'strength', howTo: `Con un elastico o un peso leggero, esegui retrazioni della scapola tirando i gomiti indietro e stringendo le scapole. Una scapola ben controllata è la base su cui la spalla può assorbire un contatto diretto in sicurezza.` },
-      { text: `Stabilità della spalla sotto contatto esterno leggero (3 serie da 8)`, cat: 'balance', howTo: `Con il braccio disteso contro un muro o la mano di un compagno, mantieni la posizione mentre ricevi una leggera pressione variabile. Allena la spalla a restare stabile quando il contatto arriva in modo imprevisto, come in un duello reale.` },
-      { text: `Duello fisico simulato con braccio in appoggio (3 serie da 6 per lato)`, cat: 'balance', howTo: `Affiancati a un compagno e usa il braccio per mantenere la distanza mentre entrambi vi spingete leggermente, come in un duello fisico reale. Riporta il lavoro di stabilità fatto negli esercizi precedenti dentro un contesto più vicino al gioco.` },
-    ]},
-    centrocampista: { why: 'Meno centrale rispetto ad altri ruoli, ma i duelli fisici prolungati per novanta minuti mettono comunque sotto stress la spalla nel tempo.', exercises: [
-      { text: `Rinforzo generale della cuffia dei rotatori (2-3 serie da 15)`, cat: 'strength', howTo: `Con un elastico leggero, ruota l'avambraccio verso l'esterno e verso l'interno mantenendo il gomito fermo al fianco. Un lavoro generale sulla cuffia dei rotatori protegge la spalla dai piccoli traumi ripetuti dei contatti fisici prolungati.` },
-      { text: `Resistenza della spalla sotto carico ripetuto e leggero (2-3 serie da 15-20)`, cat: 'strength', howTo: `Esegui piccoli movimenti circolari o di elevazione del braccio con un peso leggero, puntando su tante ripetizioni piuttosto che sul carico. Costruisce la resistenza necessaria a reggere contatti fisici ripetuti per tutta la partita.` },
-      { text: `Caduta controllata e appoggio sul braccio (3 serie da 5 per lato)`, cat: 'balance', howTo: `Simula una caduta laterale a bassa intensità su un tappetino, imparando ad ammortizzare l'impatto con l'avambraccio invece che con la mano rigida. Anche se meno centrale per questo ruolo, sapersi appoggiare bene riduce il rischio nei contatti occasionali.` },
-      { text: `Mobilità della spalla in tutte le direzioni, a fine sessione (2 minuti)`, cat: 'stretch', howTo: `Muovi attivamente il braccio in elevazione, rotazione interna ed esterna, in entrambe le direzioni. Una spalla mobile recupera meglio dopo i contatti fisici prolungati subiti nel corso della partita.` },
-    ]},
-    attaccante: { why: 'Schermare il pallone con il braccio contro un difensore è un gesto ripetuto che richiede stabilità della spalla sotto pressione.', exercises: [
-      { text: `Tecnica di schermatura del pallone, braccio stabile (3 serie da 8 per lato)`, cat: 'balance', howTo: `Proteggi un pallone fermo con il corpo mentre un compagno cerca di raggiungerlo, tenendo il braccio steso ma non rigido per mantenere la distanza. Un braccio stabile ma non teso al massimo riduce il rischio nella schermatura ripetuta del pallone.` },
-      { text: `Rinforzo isometrico della spalla sotto pressione esterna (3 serie da 15-20 secondi)`, cat: 'hold', howTo: `Con il braccio disteso lateralmente, fatti applicare una pressione costante da un compagno e resisti senza muovere la spalla. Un buon controllo isometrico è ciò che permette di schermare il pallone a lungo senza cedere al contatto.` },
-      { text: `Presa di posizione con contatto laterale leggero (3 serie da 8 per lato)`, cat: 'balance', howTo: `Affiancati a un compagno e mantieni la posizione tra lui e il pallone usando il tronco e la spalla, senza spingere con le braccia. Allena la spalla a reggere il contatto laterale continuo tipico di chi protegge palla con le spalle alla porta.` },
-      { text: `Mobilità della spalla in tutte le direzioni, a fine sessione (2 minuti)`, cat: 'stretch', howTo: `Muovi attivamente il braccio in elevazione e rotazione, in entrambe le direzioni, a fine allenamento. Una spalla mobile recupera meglio dal contatto fisico ripetuto subito durante la protezione del pallone.` },
-    ]},
-  },
-  hand_wrist: {
-    portiere: { why: 'Presa e controllo del pallone dipendono dalla forza di dita e polso — è la base tecnica di ogni parata, non solo un dettaglio.', exercises: [
-      { text: `Tecnica di presa progressiva su palloni a velocità crescente (10-12 ripetizioni)`, cat: 'strength', howTo: `Fatti lanciare palloni a velocità crescente, curando la presa sicura ad ogni intensità prima di passare alla successiva. La progressione graduale costruisce fiducia e forza di presa senza forzare subito al massimo.` },
-      { text: `Rinforzo delle dita con una pallina morbida (3 serie da 15)`, cat: 'strength', howTo: `Stringi e rilascia una pallina morbida con le dita in modo ritmico e controllato. Dita forti sono la base di ogni presa sicura del pallone, specialmente su tiri potenti o bagnati.` },
-      { text: `Appoggio controllato della mano dopo un tuffo simulato (3 serie da 6)`, cat: 'balance', howTo: `Simula un tuffo a bassa intensità e appoggia la mano a terra in modo controllato, con il polso leggermente flesso per assorbire l'impatto. La tecnica di appoggio riduce lo stress improvviso sul polso nelle cadute ripetute.` },
-      { text: `Presa e rilascio rapido su rimbalzo (10-12 ripetizioni)`, cat: 'strength', howTo: `Fai rimbalzare il pallone contro un muro a distanza ravvicinata e prendilo al volo, rilasciandolo subito per il tentativo successivo. Allena la rapidità di presa richiesta nelle respinte ravvicinate e nei rimpalli in area.` },
-    ]},
-    difensore: { why: 'Le cadute durante i contrasti mettono spesso il polso sotto stress improvviso — la forza di base riduce il rischio di una distorsione.', exercises: [
-      { text: `Rinforzo di presa generale con una pallina morbida (2-3 serie da 15)`, cat: 'strength', howTo: `Stringi e rilascia una pallina morbida con le dita in modo ritmico. Una presa di base più forte riduce il rischio quando la mano tocca terra in una caduta improvvisa durante un contrasto.` },
-      { text: `Mobilità del polso in tutte le direzioni, a fine sessione`, cat: 'stretch', howTo: `Muovi attivamente il polso in flessione, estensione e rotazione in entrambe le direzioni, a fine allenamento. Un polso mobile assorbe meglio l'impatto di un appoggio improvviso a terra.` },
-      { text: `Appoggio controllato della mano durante una caduta simulata (3 serie da 5 per lato)`, cat: 'balance', howTo: `Simula una caduta laterale a bassa intensità su un tappetino, imparando ad appoggiare la mano con il polso leggermente flesso invece che rigido. La tecnica di caduta riduce di molto lo stress improvviso sul polso rispetto a un appoggio istintivo e rigido.` },
-      { text: `Push-up sulle nocche o su superficie morbida (2-3 serie da 8-10)`, cat: 'strength', howTo: `Esegui piegamenti sulle braccia appoggiando le nocche invece dei palmi, oppure su una superficie morbida come un tappetino. Rinforza polso e avambraccio nella posizione di carico che si verifica in un appoggio a terra.` },
-    ]},
-    centrocampista: { why: 'Come per gli altri ruoli di movimento, le cadute occasionali durante il gioco beneficiano di un polso più forte e mobile.', exercises: [
-      { text: `Rinforzo di presa generale con una pallina morbida (2-3 serie da 15)`, cat: 'strength', howTo: `Stringi e rilascia una pallina morbida con le dita in modo ritmico e controllato. Una presa di base più forte riduce il rischio quando la mano tocca terra in una caduta occasionale durante il gioco.` },
-      { text: `Mobilità del polso in tutte le direzioni, a fine sessione`, cat: 'stretch', howTo: `Muovi attivamente il polso in flessione, estensione e rotazione in entrambe le direzioni, a fine allenamento. Un polso mobile e pronto assorbe meglio l'impatto di un appoggio a terra imprevisto.` },
-      { text: `Appoggio controllato della mano durante una caduta simulata (3 serie da 5 per lato)`, cat: 'balance', howTo: `Simula una caduta laterale a bassa intensità, imparando ad appoggiare la mano con il polso leggermente flesso invece che rigido. Utile soprattutto nei contrasti a centrocampo, dove le cadute imprevedibili sono frequenti.` },
-      { text: `Mobilità delle dita e presa alternata (2-3 serie da 12)`, cat: 'stretch', howTo: `Apri e chiudi le dita al massimo range possibile, alternando con una breve presa su una pallina morbida. Mantiene mano e polso pronti senza richiedere un lavoro specifico aggiuntivo importante per questo ruolo.` },
-    ]},
-    attaccante: { why: 'Il contatto fisico continuo e le cadute occasionali beneficiano di un polso più forte e mobile, anche se non è il fattore principale per questo ruolo.', exercises: [
-      { text: `Rinforzo di presa generale con una pallina morbida (2-3 serie da 15)`, cat: 'strength', howTo: `Stringi e rilascia una pallina morbida con le dita in modo ritmico. Anche se non centrale per il ruolo, una presa di base solida aiuta nelle cadute occasionali durante i contrasti fisici.` },
-      { text: `Mobilità del polso in tutte le direzioni, a fine sessione`, cat: 'stretch', howTo: `Muovi attivamente il polso in flessione, estensione e rotazione, a fine allenamento. Un polso mobile riduce il rischio nelle cadute occasionali legate al contatto fisico continuo.` },
-      { text: `Appoggio controllato della mano durante una caduta simulata (3 serie da 5 per lato)`, cat: 'balance', howTo: `Simula una caduta a bassa intensità, imparando ad appoggiare la mano con il polso leggermente flesso invece che rigido. Riduce il rischio nelle cadute che capitano nei contrasti fisici in area o a centrocampo.` },
-      { text: `Mobilità delle dita e presa alternata (2-3 serie da 12)`, cat: 'stretch', howTo: `Apri e chiudi le dita al massimo range possibile, alternando con una breve presa su una pallina morbida. Un piccolo lavoro di mantenimento, utile anche se il polso non è la priorità principale per questo ruolo.` },
-    ]},
-  },
-};
-const regionRoleExercisesEN = {
-  ankle_foot: {
-    portiere: { why: 'On dives, the ankle absorbs load on unstable footing — landing technique matters as much as raw strength.', exercises: [
-      { text: `Landing technique from a lateral dive, stable ankle on impact (3 sets of 5 per side)`, cat: 'balance', howTo: `Simulate a lateral dive from standing or a single step, landing with the ankle aligned under the knee without collapsing inward. Control in the last instant before landing matters more than the push itself.` },
-      { text: `Explosive lateral push-off from standing (3 sets of 5 per side)`, cat: 'strength', howTo: `From standing, push off explosively to the side as if starting a dive, loading the standing leg and resetting right away. Rebuilds the ankle's push-off power without the risk of a real landing.` },
-      { text: `Single-leg balance on an unstable surface (3 sets of 20-30 seconds)`, cat: 'balance', howTo: `Balance on one leg on a wobble cushion or soft surface, knee slightly bent. Retrains the small automatic adjustments needed to hold an unstable landing during a dive.` },
-      { text: `Side-to-side hops between two points, controlled landing (3 sets of 8)`, cat: 'balance', howTo: `Hop sideways from foot to foot between two points about 40-50cm apart, landing with a stable ankle each time before immediately going the other way. Reproduces the repeated lateral load typical of goalkeeping, at a match-like rhythm.` },
-    ]},
-    difensore: { why: 'In aerial duels the landing often happens on one foot, sometimes in contact — the ankle needs to hold up even off-balance.', exercises: [
-      { text: `Landing technique from a header duel, single leg (3 sets of 6 per side)`, cat: 'balance', howTo: `Jump as if for a header and land in a controlled way on one leg, bending knee and hip slightly to absorb the impact. Same movement pattern as a real aerial duel, without an opponent complicating the landing.` },
-      { text: `Lateral lunges with ankle control (3 sets of 10 per side)`, cat: 'strength', howTo: `Perform a wide lateral lunge, pushing the hips back and keeping the working foot firmly planted without collapsing inward. Strengthens the ankle in the lateral loading position typical of a tackle.` },
-      { text: `Ankle stability under light external push (3 sets of 8)`, cat: 'balance', howTo: `Balancing on one leg, have a teammate give small unexpected pushes on your shoulders or hips while you resist without losing your footing. Trains the ankle's automatic reaction to the unpredictable contact of a duel.` },
-      { text: `Jump and land under simulated contact (3 sets of 6 per side)`, cat: 'balance', howTo: `Jump for a header while a teammate applies light contact mid-air, then land keeping the ankle controlled despite the imbalance. The next step up from landing cleanly alone, since it adds the real unpredictability of a duel.` },
-    ]},
-    centrocampista: { why: 'Repeated braking and restarting over ninety minutes puts the ankle under cumulative stress, not just a single load spike.', exercises: [
-      { text: `Braking and restarting technique, repeated (6-8 reps)`, cat: 'run', howTo: `Run a few metres, brake in a controlled way planting the foot firmly, and set off again immediately in the same or a different direction. Trains the ankle to handle the same action many times in a row, as really happens in a match.` },
-      { text: `Single-leg balance with pre-existing light fatigue (3 sets of 20 seconds)`, cat: 'balance', howTo: `After a short set of running or jumps, immediately balance on one leg. Balance while already somewhat fatigued is what actually matters at minute 70 of a match, not balance when fresh.` },
-      { text: `Ankle mobility in all directions, end of session (2 minutes)`, cat: 'stretch', howTo: `At the end of training, actively move the ankle through flexion, extension and circles in both directions. An ankle that regains mobility after effort tolerates the cumulative load of frequent sessions better.` },
-      { text: `Pace changes on a shuttle course (5-6 there-and-back reps)`, cat: 'run', howTo: `Over 10-15 metres, alternate an easy jog with a short acceleration and a controlled slow-down, repeating back and forth. Reproduces the constant intensity changes a midfielder's ankle must handle for ninety minutes.` },
-    ]},
-    attaccante: { why: 'The explosive change of direction to beat a defender loads the ankle sharply and sideways.', exercises: [
-      { text: `Explosive change of direction technique, 45° cut (3 sets of 6 per side)`, cat: 'run', howTo: `Run a few steps, then cut sharply at about 45 degrees pushing firmly off the outside leg, keeping the ankle stable at the moment of the change. The action that most often puts a forward's ankle at risk during a dribble.` },
-      { text: `Reactivity: sprint off on an unpredictable cue (5-6 reps)`, cat: 'run', howTo: `Stand still or move lightly and sprint off as soon as a teammate gives an unpredictable visual or verbal cue. Trains the ankle to handle a sudden acceleration with no time to prepare, as really happens against a defender.` },
-      { text: `Resistance band work in all directions (2-3 sets of 12 per direction)`, cat: 'strength', howTo: `With a band around the forefoot, move the foot against resistance into flexion, extension and inward/outward. Targets the muscles that stabilise the ankle during rapid changes of direction.` },
-      { text: `Tight slalom through markers at match pace (4-5 passes)`, cat: 'run', howTo: `Set up 4-5 markers close together and weave through them with quick changes of direction, keeping the pace as close as possible to a real attacking move. Trains the ankle to restabilise repeatedly in a small space and little time.` },
-    ]},
-  },
-  knee: {
-    portiere: { why: 'The lateral push for a dive loads the standing knee asymmetrically and suddenly.', exercises: [
-      { text: `Lateral push-off technique for diving, knee aligned (3 sets of 5 per side)`, cat: 'balance', howTo: `Simulate the lateral push of a dive, checking that the standing knee stays aligned with foot and hip, without caving inward. The technical control that protects the knee in the role's most repeated action.` },
-      { text: `Controlled single-leg squat (3 sets of 8 per side)`, cat: 'strength', howTo: `Lower into a single-leg squat as slowly as possible, keeping the knee aligned over the foot. Rebuilds the strength and control needed to bear body weight alone during the push for a dive.` },
-      { text: `Glute medius strengthening with a band (2-3 sets of 15)`, cat: 'strength', howTo: `With a band above the knees, move the leg out to the side while keeping the hips stable and the trunk still. A strong glute medius is what stops the knee from caving inward during the push.` },
-      { text: `Lateral lunge with explosive return push (3 sets of 6 per side)`, cat: 'strength', howTo: `Perform a wide lateral lunge and, from the lowest point, push firmly back up to standing. A more dynamic version of the lateral push used for diving, closer to the real action.` },
-    ]},
-    difensore: { why: 'In a tackle the knee often works flexed and rotated at the same time — technique reduces risk more than strength alone.', exercises: [
-      { text: `Tackling lunge technique, knee never past the toes (3 sets of 8 per side)`, cat: 'balance', howTo: `Perform a forward lunge as if going into a tackle, keeping the knee from ever passing the toes and staying aligned. Reduces the twisting load on the knee at the moment of contact.` },
-      { text: `Controlled step-ups (3 sets of 10 per side)`, cat: 'strength', howTo: `Step up onto a box or step with one leg, pushing through the heel and controlling the way down just as slowly. Strengthens the knee through the range used when pushing off the ground in a tackle.` },
-      { text: `Single-leg stability with perturbation (3 sets of 8)`, cat: 'balance', howTo: `Balancing on one leg, have small unexpected pushes applied while keeping the knee slightly bent and stable. Trains the knee's reaction to a sudden, off-axis load, as in a real tackle.` },
-      { text: `Change of direction with simulated contact on the standing leg (3 sets of 6 per side)`, cat: 'balance', howTo: `Change running direction while a teammate applies light contact on the standing leg right at footstrike. Trains the knee to stay stable even when contact arrives exactly as your weight is on one leg.` },
-    ]},
-    centrocampista: { why: 'Dozens of repeated decelerations in a match stress the knee more than the number of sprints itself.', exercises: [
-      { text: `Repeated deceleration technique in three steps (6-8 reps)`, cat: 'run', howTo: `Run and brake, spreading the slow-down across three successive steps instead of one, bending the knees progressively. Reduces the peak load on a single knee across the many repeated braking actions of a match.` },
-      { text: `High-volume controlled squats (3 sets of 15)`, cat: 'strength', howTo: `Perform bodyweight squats with controlled technique, aiming for higher reps rather than added load. Builds the muscular endurance around the knee needed for repeated efforts over ninety minutes.` },
-      { text: `Single-leg standing endurance (3 sets of 30 seconds)`, cat: 'hold', howTo: `Hold your balance on one leg for as long as possible with good technique, over several sets. A knee that handles a prolonged single-leg stance well tolerates accumulated fatigue better in the second half.` },
-      { text: `Running with pace changes and close-together braking (8-10 minutes)`, cat: 'run', howTo: `Alternate easy jogging with short accelerations followed by controlled braking, for a duration similar to a real prolonged match effort. Trains the knee to handle repeated deceleration as fatigue sets in, not just when fresh.` },
-    ]},
-    attaccante: { why: 'Pivoting on one leg to shield the ball or beat a defender puts the knee under rotational load.', exercises: [
-      { text: `Controlled single-leg pivot technique (3 sets of 6 per side)`, cat: 'balance', howTo: `Rotate the body around a planted standing leg, as if shielding the ball or beating a defender, keeping the knee aligned through the turn. Controlling the twist reduces sudden rotational load on the knee.` },
-      { text: `Jumps with stable single-leg landing (3 sets of 6 per side)`, cat: 'balance', howTo: `Jump forward or sideways and land on one leg, absorbing the impact by bending knee and hip without letting the knee cave in. Rebuilds the ability to land safely after a jump or an aerial challenge.` },
-      { text: `Eccentric quadriceps strengthening (2-3 sets of 8-10)`, cat: 'strength', howTo: `Lower very slowly into a squat or lunge, emphasising the descent over the way back up. Eccentric quadriceps control is what brakes the knee during deceleration and changes of direction.` },
-      { text: `Dribbling with rapid change of standing leg (5-6 sequences)`, cat: 'balance', howTo: `Dribble the ball switching your standing leg rapidly as if beating an imaginary defender, making sure the knee stays stable on each switch. Reproduces the specific load of dribbling at speed.` },
-    ]},
-  },
-  thigh: {
-    portiere: { why: 'The explosive push-off from standing for a dive needs immediate power, with no real run-up.', exercises: [
-      { text: `Explosive push-off technique from standing (5-6 reps)`, cat: 'strength', howTo: `From standing, push off firmly to one side as if launching into a dive, with no run-up at all. Rebuilds the thigh's ability to produce immediate power with no time to load the movement.` },
-      { text: `Lunges emphasizing the push phase (3 sets of 8 per side)`, cat: 'strength', howTo: `Perform a lunge and, from the lowest point, push firmly back to standing as fast as possible. Trains exactly the explosive phase of the movement, closest to the real push of a dive.` },
-      { text: `Assisted Nordic curls (2-3 sets of 5-6)`, cat: 'strength', howTo: `Kneeling with ankles held by a teammate, lower forward as slowly as possible, only helping with your hands when truly needed. Strengthens the hamstrings in their braking role, as important as the push itself.` },
-      { text: `Standing long jumps, controlled landing (4-5 reps)`, cat: 'strength', howTo: `From standing, jump forward as far as possible and land balanced on both feet, bending the knees to absorb impact. Trains the same explosive thigh power required for diving, with an easier action to control.` },
-    ]},
-    difensore: { why: 'The jump for an aerial duel is an explosive action that loads the thigh similarly to a pure vertical jump.', exercises: [
-      { text: `Aerial duel take-off technique, balanced push (5-6 reps)`, cat: 'strength', howTo: `Jump vertically as if for a header, pushing evenly with both legs and timing the take-off carefully. A balanced push reduces overload on a single thigh across repeated duels.` },
-      { text: `Controlled jump squats (3 sets of 6)`, cat: 'strength', howTo: `Lower into a squat and jump vertically with intent, landing in a controlled, cushioned way. Rebuilds thigh power for the take-off, with a landing that's easier to manage than the real duel.` },
-      { text: `Glute/hamstring bridge (3 sets of 12-15)`, cat: 'strength', howTo: `Lying on your back with heels on the floor, lift the hips by squeezing glutes and hamstrings, then lower with control. Strengthens the posterior chain, which contributes to the take-off as much as the quadriceps.` },
-      { text: `Simulated aerial duel with light mid-air contact (4-5 reps per side)`, cat: 'strength', howTo: `Jump for a header while a teammate applies very light lateral contact mid-jump, so the thigh gets used to stabilising even when balance isn't perfect. Brings the drill closer to a real aerial duel.` },
-    ]},
-    centrocampista: { why: 'Running at sustained intensity for most of the match is more about muscular endurance than pure speed.', exercises: [
-      { text: `Sustained-intensity running technique, efficient stride (8-10 minutes at a steady pace)`, cat: 'run', howTo: `Run at a sustained but sustainable pace, focusing on a regular, efficient stride rather than top speed. Trains the thigh to work well over prolonged effort, the role's real demand more than an isolated sprint.` },
-      { text: `Circuit lunges, high volume (3 sets of 12 per side)`, cat: 'strength', howTo: `Perform lunges back to back, alternating legs, aiming for a high number of reps while keeping clean technique. Builds the muscular endurance the thigh needs to repeat actions without a drop in quality.` },
-      { text: `Eccentric quadriceps work, slow lowering (2-3 sets of 8-10)`, cat: 'strength', howTo: `Lower very slowly into a squat, counting several seconds on the descent alone. The ability to brake the movement in a controlled way is what protects the thigh as fatigue builds late in a match.` },
-      { text: `Progressive running with pace variations (10-12 minutes)`, cat: 'run', howTo: `Alternate a few easy minutes with short faster bursts, never reaching a maximal sprint, for a total duration close to a real match effort. Trains the thigh to switch intensity repeatedly without losing efficiency.` },
-    ]},
-    attaccante: { why: 'Decelerating right after a maximal sprint is often the riskiest moment for the thigh, not the sprint itself.', exercises: [
-      { text: `Post-sprint deceleration technique, three controlled steps (5-6 reps)`, cat: 'run', howTo: `Sprint a few metres and brake by spreading the slow-down across three progressively shorter steps, instead of stopping abruptly. Decelerating well, not just accelerating well, is what really protects a forward's thigh.` },
-      { text: `Explosive acceleration from standing (5-6 reps of 10 meters)`, cat: 'run', howTo: `Start from standing and accelerate as fast as possible over about 10 metres, recovering well between reps. Rebuilds the thigh's explosive power for sprinting, the role's most typical attacking action.` },
-      { text: `Assisted Nordic curls (2-3 sets of 5-6)`, cat: 'strength', howTo: `Kneeling with ankles held, lower forward as slowly as possible, resisting with the hamstrings. Good eccentric control here clearly reduces strain risk during deceleration after a sprint.` },
-      { text: `Sprint and brake on a sudden cue (5-6 reps)`, cat: 'run', howTo: `Sprint at full speed and, on an unpredictable cue from a teammate, brake as quickly as possible while staying in control. Reproduces the real combination of acceleration and sudden deceleration that most risks the thigh in a match.` },
-    ]},
-  },
-  calf_region: {
-    portiere: { why: 'The calf generates the explosive lateral push to cover distance on a dive in a split second.', exercises: [
-      { text: `Explosive lateral push-off technique from the calf (3 sets of 5 per side)`, cat: 'strength', howTo: `Simulate the lateral push of a dive focusing on the final push of the calf against the ground, not just the whole leg. The last element that generates speed in a dive, often overlooked compared to hip and knee.` },
-      { text: `Explosive calf raises (3 sets of 10)`, cat: 'strength', howTo: `Rise onto your toes as fast as possible and lower under control, repeating at an explosive rhythm. Builds the rapid calf power needed for the immediate push of a dive.` },
-      { text: `Single-leg balance with small bounces (3 sets of 15 seconds)`, cat: 'balance', howTo: `Balancing on one leg, do small bounces on your toes while keeping the ankle controlled. Trains the calf to work reactively under unstable load, as in the instant before a dive.` },
-      { text: `Short lateral bounds, maximum quickness (3 sets of 6 per side)`, cat: 'run', howTo: `Do small lateral bounds from foot to foot, staying as low to the ground as possible and prioritising quick ground contact over distance. Reproduces the explosive, reactive calf rhythm needed to cover the goal side to side.` },
-    ]},
-    difensore: { why: 'The vertical take-off for a header depends largely on calf power in the instant before the jump.', exercises: [
-      { text: `Vertical take-off technique, quick calf drive (5-6 reps)`, cat: 'strength', howTo: `Jump vertically emphasising the final ankle and calf drive in the last instant before leaving the ground. The technical detail that often makes the difference of a few centimetres in an aerial duel.` },
-      { text: `Progressive calf raises (3 sets of 15)`, cat: 'strength', howTo: `Rise onto your toes with controlled technique, gradually increasing reps across sets. Builds the base calf strength needed to handle repeated take-offs during a match.` },
-      { text: `Repeated vertical jumps, controlled landing (3 sets of 6)`, cat: 'strength', howTo: `Jump vertically several times in a row, landing softly each time before jumping again. Trains the calf to handle the repeated load of several close aerial duels, not just one.` },
-      { text: `Standing jump onto a low box with a quick push (3 sets of 5)`, cat: 'strength', howTo: `Jump from standing onto a low, stable box, landing with feet firmly planted and stepping down under control. Adds a precision element to calf explosiveness, useful when a header also needs the right take-off spot.` },
-    ]},
-    centrocampista: { why: 'Running efficiently for a long time requires a calf that still works well even when already fatigued.', exercises: [
-      { text: `Sustained running technique, quick ground contact (8-10 minutes)`, cat: 'run', howTo: `Run at an easy to moderate pace with quick, light ground contact, not lingering on each step. A short, efficient contact reduces cumulative stress on the calf during prolonged running.` },
-      { text: `High-volume calf raises (3 sets of 20)`, cat: 'strength', howTo: `Rise and lower onto your toes with clean technique, aiming for high reps rather than speed. Builds the calf endurance needed for the kilometres covered in a match.` },
-      { text: `Rope-style jumps, steady rhythm (2 minutes)`, cat: 'run', howTo: `Skip rope (or simulate the motion) keeping a steady, regular rhythm throughout. Trains the calf to work efficiently and repetitively without tiring quickly.` },
-      { text: `Light uphill running, short strides (6-8 minutes)`, cat: 'run', howTo: `If you have a gentle slope available, run uphill with short, quick strides; otherwise mimic the same short stride on flat ground. The incline increases the calf's workload on every step, useful for building extra endurance.` },
-    ]},
-    attaccante: { why: 'The first stride after standing still is what decides whether you actually get ahead of the defender — it depends on calf explosiveness.', exercises: [
-      { text: `Explosive first-stride technique from standing (5-6 reps)`, cat: 'strength', howTo: `From standing, take the first stride of a sprint focusing on an immediate calf push against the ground. The quality of this first step often decides whether you truly get away from a defender or stay level.` },
-      { text: `Single-leg eccentric calf raises (3 sets of 10-12)`, cat: 'strength', howTo: `Rise onto your toes with both legs, then lower slowly on the working leg alone, controlling the descent well. Single-leg eccentric control is closer to the real load of a single sprint.` },
-      { text: `Short horizontal bounds, maximum explosiveness (3 sets of 5)`, cat: 'run', howTo: `Do small forward bounds, one after another, seeking maximum distance with the shortest possible ground contact. Trains the same horizontal calf explosiveness needed for the first stride of a sprint.` },
-      { text: `Short repeats with incomplete recovery (6-8 sprints of 10-15 meters)`, cat: 'run', howTo: `Do short sprints with shorter-than-usual recovery between reps, so the calf also works while somewhat fatigued. Reproduces the closely-spaced sprints that happen when an attacking move repeats within a short span.` },
-    ]},
-  },
-  hip_groin: {
-    portiere: { why: 'The lateral dive requires a wide, sudden hip opening, often beyond the range used in normal movement.', exercises: [
-      { text: `Controlled hip-opening technique for diving (3 sets of 6 per side)`, cat: 'stretch', howTo: `Simulate the hip-opening of a lateral dive at controlled speed, without actually going to ground, focusing on range of motion. Training the action at reduced speed builds range safely before returning it to full speed.` },
-      { text: `Hip mobility in all directions (2-3 minutes)`, cat: 'stretch', howTo: `Actively move the hip through flexion, extension, opening and rotation, in both directions. A mobile hip tolerates the sudden range of motion required by a lateral dive better.` },
-      { text: `Isometric adductor strengthening (3-4 sets of 8-10 second holds)`, cat: 'hold', howTo: `Squeeze a ball or cushion between your knees and press firmly without moving your legs, holding the contraction for a few seconds. Strong adductors stabilise the hip when bringing the leg back after a dive's opening.` },
-      { text: `Wide lateral lunge with controlled return (3 sets of 6 per side)`, cat: 'stretch', howTo: `Perform as wide a lateral lunge as you can control, then return to standing by pushing through the hip and working leg. Works the hip through the same wide range as a dive, at a slower, manageable pace.` },
-    ]},
-    difensore: { why: 'Tackling positioning requires hip stability under direct lateral pressure.', exercises: [
-      { text: `Tackling positioning technique, stable pelvis (3 sets of 8 per side)`, cat: 'balance', howTo: `Take up the typical low, stable-pelvis position of a lateral tackle, holding it for a few seconds before standing back up. A stable pelvis reduces the sudden hip load when contact actually arrives.` },
-      { text: `Side plank with adductor squeeze, Copenhagen-style (2-3 sets of 6-8 per side)`, cat: 'hold', howTo: `In a side plank with the top leg resting on a raised surface, lift the bottom leg up toward it by squeezing the adductor. One of the most effective exercises for the groin in the lateral loading position of a tackle.` },
-      { text: `Lateral band walks (2-3 sets of 12-15 steps per side)`, cat: 'strength', howTo: `With a band above the ankles, walk sideways keeping hips and knees slightly bent. Strengthens the muscles that stabilise the hip during the repeated lateral movements typical of defending.` },
-      { text: `Simulated lateral tackle with a teammate's resistance (3 sets of 6 per side)`, cat: 'balance', howTo: `Stand shoulder to shoulder with a teammate and push sideways in a controlled way while holding your position, then switch sides. Reproduces the real load of a lateral tackle progressively and safely.` },
-    ]},
-    centrocampista: { why: 'Changing direction dozens of times per match requires the hip and adductors to handle repeated load, not just a single effort.', exercises: [
-      { text: `Repeated change of direction technique, short controlled steps (6-8 reps)`, cat: 'run', howTo: `Change direction repeatedly over a short course, using short controlled steps instead of one wide cut. A shorter step reduces the load on any single change of direction when the sequence repeats many times.` },
-      { text: `Hip flexor strengthening with a band (2-3 sets of 12-15)`, cat: 'strength', howTo: `With a band around the ankle, bring the knee toward the chest against resistance, controlling the return too. Hip flexors work continuously through a midfielder's repeated changes of direction.` },
-      { text: `Dynamic hip mobility before effort (2 minutes)`, cat: 'stretch', howTo: `Perform controlled leg swings forward, backward and sideways, gradually increasing the range. A hip that's well mobilised before effort tolerates a match's many changes of direction better.` },
-      { text: `Figure-eight course around markers, sustained pace (4-5 laps)`, cat: 'run', howTo: `Place two markers a few metres apart and run a figure eight around them at a sustained pace, minding the hip through the constant changes of direction. Closely reproduces the varied, repeated effort the role demands.` },
-    ]},
-    attaccante: { why: 'A powerful shot largely comes from rapid hip opening and closing, not just the leg.', exercises: [
-      { text: `Hip-opening technique for the shooting motion, no ball (3 sets of 8 per side)`, cat: 'stretch', howTo: `Simulate the shooting motion with no ball, focusing on the rapid opening and closing of the kicking hip. Training the motion empty-legged lets you work on range and speed without the extra load of ball contact.` },
-      { text: `Isometric adductor strengthening (3-4 sets of 8-10 second holds)`, cat: 'hold', howTo: `Squeeze a ball between your knees and press firmly, holding the contraction for a few seconds. Strong adductors stabilise the standing hip while the other leg strikes with power.` },
-      { text: `Lateral band walks (2-3 sets of 12-15 steps per side)`, cat: 'strength', howTo: `With a band above the ankles, walk sideways with hips and knees slightly bent. Strengthens hip stability in the lateral movements used to lose a marker or shield the ball.` },
-      { text: `Power shot after an approach run (8-10 shots)`, cat: 'strength', howTo: `Approach the ball with a short run-up and strike with full controlled power, minding the hip opening through the whole motion. Brings the isometric and mobility work from the other drills into the real action at full speed.` },
-    ]},
-  },
-  lower_back: {
-    portiere: { why: 'A dive often combines trunk rotation and extension at the same instant — the core has to handle both together.', exercises: [
-      { text: `Controlled rotation technique for diving, core engaged (3 sets of 6 per side)`, cat: 'balance', howTo: `Simulate the trunk rotation of a dive keeping the core engaged for the whole movement. An active core protects the lower back when rotation and extension happen at the same instant.` },
-      { text: `Rotational plank (3 sets of 8-10 per side)`, cat: 'hold', howTo: `From a forearm plank, rotate the hips toward one side, lowering them close to the floor without losing overall alignment, then return to centre and repeat the other side. Trains rotational control while keeping overall stability.` },
-      { text: `Bird-dog (2-3 sets of 8-10 per side)`, cat: 'balance', howTo: `On hands and knees, extend one arm and the opposite leg at the same time, keeping the back flat and stable. Strengthens lower-back control in movements that combine arms and legs, as in a dive.` },
-      { text: `Controlled trunk extension lying face down (2-3 sets of 10)`, cat: 'strength', howTo: `Lying face down, lift the chest slightly by contracting the lower-back muscles, without forcing into hyperextension. Strengthens the lower back's ability to handle the trunk extension typical of the final phase of a dive.` },
-    ]},
-    difensore: { why: 'Jumping for a header requires the core to stay stable while the rest of the body extends upward.', exercises: [
-      { text: `Core bracing technique for aerial duel jumps (5-6 reps)`, cat: 'balance', howTo: `Jump vertically keeping the core braced throughout, from push-off to landing. A stable core during the jump protects the lower back as the body extends upward for a header.` },
-      { text: `Plank (3 sets of 30 seconds)`, cat: 'hold', howTo: `Hold a forearm plank with a straight back and level hips, neither sagging nor piking up. Builds the base core endurance needed to protect the lower back throughout a match.` },
-      { text: `Two-leg glute bridge (3 sets of 12-15)`, cat: 'strength', howTo: `Lying on your back with feet on the floor, lift the hips by squeezing the glutes until hips, trunk and knees line up. Strong glutes take on work that would otherwise fall on the lower back during a jump.` },
-      { text: `Vertical jump with light mid-air contact (4-5 reps)`, cat: 'balance', howTo: `Jump vertically while a teammate applies very light contact mid-air, keeping the core engaged to stay stable. Brings the drill closer to the reality of an aerial duel, where unexpected contact is the norm.` },
-    ]},
-    centrocampista: { why: 'Maintaining an efficient posture for ninety minutes, even fatigued, is what protects the lower back long-term.', exercises: [
-      { text: `Posture-under-fatigue technique, self-check mid-effort (during the session)`, cat: 'balance', howTo: `Midway through a running session, pause a moment and consciously check your posture, straightening hips and back if needed. Keeping good posture as fatigue rises is what really protects the lower back.` },
-      { text: `High-volume plank (3 sets of 30-40 seconds)`, cat: 'hold', howTo: `Hold the plank slightly longer than usual, with clean technique throughout. Builds the core endurance needed to hold posture for ninety minutes, not just a few seconds.` },
-      { text: `Bird-dog with pre-existing light fatigue (2-3 sets of 8-10 per side)`, cat: 'balance', howTo: `After a short set of running or jumps, do the bird-dog right away, checking the back stays stable despite fatigue. Lower-back control while already tired matters more than when fresh.` },
-      { text: `Prolonged running with postural control (10-12 minutes)`, cat: 'run', howTo: `Run at an easy to moderate pace for a prolonged duration, periodically checking the trunk doesn't lean too far forward as fatigue builds. Directly trains postural endurance in the context where it matters most.` },
-    ]},
-    attaccante: { why: 'Trunk rotation in a powerful shot puts significant force through the lower back in one explosive motion.', exercises: [
-      { text: `Trunk rotation technique for shooting, controlled and unloaded (3 sets of 8 per side)`, cat: 'balance', howTo: `Simulate the trunk rotation of a powerful shot with no ball, controlling both the loading and release phases. Working the motion unloaded builds range and control before returning it to full power.` },
-      { text: `Rotational plank (3 sets of 8-10 per side)`, cat: 'hold', howTo: `From a forearm plank, rotate the hips to one side without losing overall alignment, then return to centre and repeat the other side. Trains the same controlled rotation pattern a shot requires, at lower intensity.` },
-      { text: `Rotational core strengthening with light resistance (2-3 sets of 10 per side)`, cat: 'strength', howTo: `With a band or light weight held in front of the chest, rotate the trunk from side to side keeping the hips and legs stable. Specifically strengthens the muscles that generate and control the rotation of a powerful shot.` },
-      { text: `Power shot with emphasis on trunk control (8-10 shots)`, cat: 'strength', howTo: `Strike with full controlled power, taking care not to let the trunk over-rotate beyond what's needed. Brings the control built in the previous drills into the real action at full speed.` },
-    ]},
-  },
-  shoulder_arm: {
-    portiere: { why: 'A goalkeeper\'s shoulder works overhead on clearances and absorbs direct impact on lateral dives — throwing power and landing stability need training together.', exercises: [
-      { text: `Progressive clearance technique, controlled power (8-10 reps)`, cat: 'strength', howTo: `Throw clearances with your hands, gradually increasing power from one to the next, without forcing maximum effort right away. Building power progressively protects the shoulder in the role's most repeated overhead action.` },
-      { text: `Controlled landing on the side after a simulated dive (3 sets of 5 per side)`, cat: 'balance', howTo: `Simulate a low-intensity lateral dive and land controlling the impact through the side of the body, not dumping all your weight onto the shoulder at once. Landing technique is what really protects the shoulder from repeated dive impacts.` },
-      { text: `Rotator cuff strengthening with a band (2-3 sets of 12-15)`, cat: 'strength', howTo: `With a band, rotate the forearm outward keeping the elbow bent and close to the side. The rotator cuff stabilises the shoulder both when throwing and when absorbing the impact of a fall.` },
-      { text: `Throw and catch at increasing distance (10-12 reps)`, cat: 'strength', howTo: `Throw the ball to a teammate, gradually increasing the distance between throws while minding overhead technique. Progressively rebuilds the shoulder's tolerance for a full-power throw.` },
-    ]},
-    difensore: { why: 'In aerial duels and blocking, the shoulder absorbs direct contact — stability matters as much as raw strength.', exercises: [
-      { text: `Shoulder blocking/shielding technique, controlled (3 sets of 8 per side)`, cat: 'balance', howTo: `Simulate blocking or shielding an opponent with the shoulder at controlled intensity, keeping a stable position. Trains the shoulder to handle direct contact technically rather than passively.` },
-      { text: `Scapular strengthening under light load (2-3 sets of 12)`, cat: 'strength', howTo: `With a band or light weight, do scapular retractions by pulling the elbows back and squeezing the shoulder blades together. A well-controlled shoulder blade is the base that lets the shoulder absorb direct contact safely.` },
-      { text: `Shoulder stability under light external contact (3 sets of 8)`, cat: 'balance', howTo: `With your arm extended against a wall or a teammate's hand, hold position while receiving light, varying pressure. Trains the shoulder to stay stable when contact arrives unpredictably, as in a real duel.` },
-      { text: `Simulated physical duel with a bracing arm (3 sets of 6 per side)`, cat: 'balance', howTo: `Stand alongside a teammate and use your arm to hold distance while you both push lightly, as in a real physical duel. Brings the stability work from the earlier drills into a more game-like context.` },
-    ]},
-    centrocampista: { why: 'Less central than for other roles, but prolonged physical duels over ninety minutes still stress the shoulder over time.', exercises: [
-      { text: `General rotator cuff strengthening (2-3 sets of 15)`, cat: 'strength', howTo: `With a light band, rotate the forearm outward and inward keeping the elbow fixed at your side. General rotator cuff work protects the shoulder from the small repeated knocks of prolonged physical contact.` },
-      { text: `Shoulder endurance under light repeated load (2-3 sets of 15-20)`, cat: 'strength', howTo: `Do small circular or raising movements of the arm with a light weight, aiming for many reps rather than heavy load. Builds the endurance needed to handle repeated physical contact throughout a match.` },
-      { text: `Controlled fall and forearm landing (3 sets of 5 per side)`, cat: 'balance', howTo: `Simulate a low-intensity lateral fall on a mat, learning to cushion the impact with the forearm instead of a rigid hand. Even if less central for this role, landing well reduces risk during occasional contact.` },
-      { text: `Shoulder mobility in all directions, end of session (2 minutes)`, cat: 'stretch', howTo: `Actively move the arm through elevation and internal/external rotation, in both directions. A mobile shoulder recovers better after the prolonged physical contact of a match.` },
-    ]},
-    attaccante: { why: 'Shielding the ball with the arm against a defender is a repeated action that requires shoulder stability under pressure.', exercises: [
-      { text: `Ball-shielding technique, stable arm (3 sets of 8 per side)`, cat: 'balance', howTo: `Shield a stationary ball with your body while a teammate tries to reach it, keeping the arm extended but not rigid to hold distance. A stable but not maximally tensed arm reduces risk during repeated ball-shielding.` },
-      { text: `Isometric shoulder strengthening under external pressure (3 sets of 15-20 seconds)`, cat: 'hold', howTo: `With your arm extended to the side, have a teammate apply steady pressure while you resist without moving the shoulder. Good isometric control is what lets you shield the ball for a long time without yielding to contact.` },
-      { text: `Holding position under light lateral contact (3 sets of 8 per side)`, cat: 'balance', howTo: `Stand alongside a teammate and hold your position between them and the ball using trunk and shoulder, without pushing with your arms. Trains the shoulder for the continuous lateral contact typical of holding the ball up with your back to goal.` },
-      { text: `Shoulder mobility in all directions, end of session (2 minutes)`, cat: 'stretch', howTo: `Actively move the arm through elevation and rotation, in both directions, at the end of training. A mobile shoulder recovers better from the repeated contact of holding the ball up.` },
-    ]},
-  },
-  hand_wrist: {
-    portiere: { why: 'Catching and controlling the ball depend on finger and wrist strength — it\'s the technical foundation of every save, not just a detail.', exercises: [
-      { text: `Progressive catching technique on balls at increasing speed (10-12 reps)`, cat: 'strength', howTo: `Have balls thrown to you at increasing speed, making sure the catch is secure at each level before moving to the next. Gradual progression builds grip confidence and strength without forcing maximum effort right away.` },
-      { text: `Finger strengthening with a soft ball (3 sets of 15)`, cat: 'strength', howTo: `Squeeze and release a soft ball with your fingers in a rhythmic, controlled way. Strong fingers are the foundation of every secure catch, especially on powerful or wet shots.` },
-      { text: `Controlled hand landing after a simulated dive (3 sets of 6)`, cat: 'balance', howTo: `Simulate a low-intensity dive and place your hand on the ground in a controlled way, wrist slightly flexed to absorb impact. This landing technique reduces sudden wrist stress across repeated falls.` },
-      { text: `Quick catch and release off a rebound (10-12 reps)`, cat: 'strength', howTo: `Bounce the ball off a wall at close range and catch it on the fly, releasing it right away for the next attempt. Trains the quick catching needed for close-range saves and rebounds in the box.` },
-    ]},
-    difensore: { why: 'Falls during tackles often put the wrist under sudden stress — baseline strength reduces the risk of a sprain.', exercises: [
-      { text: `General grip strengthening with a soft ball (2-3 sets of 15)`, cat: 'strength', howTo: `Squeeze and release a soft ball with your fingers rhythmically. A stronger baseline grip reduces risk when the hand hits the ground in a sudden fall during a tackle.` },
-      { text: `Wrist mobility in every direction, end of session`, cat: 'stretch', howTo: `Actively move the wrist through flexion, extension and rotation in both directions, at the end of training. A mobile wrist absorbs the impact of a sudden fall better.` },
-      { text: `Controlled hand landing during a simulated fall (3 sets of 5 per side)`, cat: 'balance', howTo: `Simulate a low-intensity lateral fall on a mat, learning to land on the hand with the wrist slightly flexed rather than rigid. This falling technique greatly reduces sudden wrist stress compared to an instinctive, rigid landing.` },
-      { text: `Push-ups on knuckles or a soft surface (2-3 sets of 8-10)`, cat: 'strength', howTo: `Do push-ups resting on your knuckles instead of your palms, or on a soft surface like a mat. Strengthens the wrist and forearm in the loading position that occurs when landing on the ground.` },
-    ]},
-    centrocampista: { why: 'As with other outfield roles, occasional falls during play benefit from a stronger, more mobile wrist.', exercises: [
-      { text: `General grip strengthening with a soft ball (2-3 sets of 15)`, cat: 'strength', howTo: `Squeeze and release a soft ball with your fingers rhythmically and under control. A stronger baseline grip reduces risk when the hand hits the ground in an occasional fall during play.` },
-      { text: `Wrist mobility in every direction, end of session`, cat: 'stretch', howTo: `Actively move the wrist through flexion, extension and rotation in both directions, at the end of training. A mobile, ready wrist absorbs an unexpected ground landing better.` },
-      { text: `Controlled hand landing during a simulated fall (3 sets of 5 per side)`, cat: 'balance', howTo: `Simulate a low-intensity lateral fall, learning to land on the hand with the wrist slightly flexed rather than rigid. Especially useful in midfield challenges, where unpredictable falls are frequent.` },
-      { text: `Finger mobility and alternating grip (2-3 sets of 12)`, cat: 'stretch', howTo: `Open and close the fingers through their full range, alternating with a brief squeeze on a soft ball. Keeps hand and wrist ready without requiring much extra dedicated work for this role.` },
-    ]},
-    attaccante: { why: 'Constant physical contact and occasional falls benefit from a stronger, more mobile wrist, even though it isn\'t the main factor for this role.', exercises: [
-      { text: `General grip strengthening with a soft ball (2-3 sets of 15)`, cat: 'strength', howTo: `Squeeze and release a soft ball with your fingers rhythmically. Even though not central to this role, a solid baseline grip helps during occasional falls in physical challenges.` },
-      { text: `Wrist mobility in every direction, end of session`, cat: 'stretch', howTo: `Actively move the wrist through flexion, extension and rotation, at the end of training. A mobile wrist reduces risk during the occasional falls that come with continuous physical contact.` },
-      { text: `Controlled hand landing during a simulated fall (3 sets of 5 per side)`, cat: 'balance', howTo: `Simulate a low-intensity fall, learning to land on the hand with the wrist slightly flexed rather than rigid. Reduces risk in the falls that happen during physical challenges in the box or midfield.` },
-      { text: `Finger mobility and alternating grip (2-3 sets of 12)`, cat: 'stretch', howTo: `Open and close the fingers through their full range, alternating with a brief squeeze on a soft ball. A small maintenance drill, useful even though the wrist isn't the main priority for this role.` },
-    ]},
-  },
-};
 
 const dateChipsIT = [
   { label: 'Oggi', days: 0 }, { label: 'Ieri', days: 1 }, { label: '2–3 giorni fa', days: 2 },
   { label: 'Una settimana fa', days: 7 }, { label: '2+ settimane fa', days: 14 },
-];
-const dateChipsEN = [
-  { label: 'Today', days: 0 }, { label: 'Yesterday', days: 1 }, { label: '2–3 days ago', days: 2 },
-  { label: 'A week ago', days: 7 }, { label: '2+ weeks ago', days: 14 },
 ];
 
 // Profilo tipico di presentazione per ciascun infortunio, usato per ordinare i risultati del triage per probabilità.
@@ -3163,25 +1557,13 @@ const mechanismOptionsIT = [
   { key: 'torsione', label: 'Movimento del corpo (torsione, scatto, salto)', icon: Zap },
   { key: 'sovraccarico', label: 'Iniziato gradualmente, senza un momento preciso', icon: TrendingUp },
 ];
-const mechanismOptionsEN = [
-  { key: 'contatto', label: 'Contact with an opponent', icon: Shield },
-  { key: 'torsione', label: 'Body movement (twist, sprint, jump)', icon: Zap },
-  { key: 'sovraccarico', label: 'Started gradually, no specific moment', icon: TrendingUp },
-];
 const popOptionsIT = [{ key: 'si', label: 'Sì' }, { key: 'no', label: 'No' }];
-const popOptionsEN = [{ key: 'si', label: 'Yes' }, { key: 'no', label: 'No' }];
 const weightOptionsIT = [
   { key: 'normale', label: 'Sì, normalmente' },
   { key: 'dolore', label: 'Sì, ma con dolore' },
   { key: 'fatica', label: 'A fatica o per niente' },
 ];
 const swellingOptionsIT = [{ key: 'si', label: 'Sì' }, { key: 'no', label: 'No' }, { key: 'nonso', label: 'Non so / non ancora visibile' }];
-const weightOptionsEN = [
-  { key: 'normale', label: 'Yes, normally' },
-  { key: 'dolore', label: 'Yes, but with pain' },
-  { key: 'fatica', label: 'With difficulty, or not at all' },
-];
-const swellingOptionsEN = [{ key: 'si', label: 'Yes' }, { key: 'no', label: 'No' }, { key: 'nonso', label: 'Not sure / not visible yet' }];
 
 // ---------------------------------------------------------------------------------------
 // Barra in basso: la "panchina" che galleggia sopra il campo. L'indicatore acceso scorre
@@ -3698,7 +2080,7 @@ function DrillCard({ index, ex, catLabel, done = false, onToggle, helpOpen = fal
       <div className="flex items-start gap-3 pl-3.5 pr-3 pt-3.5 pb-1">
         <span className="os-tabular w-8 flex-shrink-0 text-[30px] leading-[0.9] mt-0.5" style={{ fontFamily: BEBAS, color: done ? t.led : 'rgba(255,255,255,0.3)', textShadow: done ? `0 0 14px ${t.led}77` : 'none', transition: 'color 300ms ease' }} aria-hidden="true">{num}</span>
         <div onClick={checkable ? toggle : undefined} className={`flex-1 min-w-0 ${checkable ? 'cursor-pointer select-none' : ''}`}>
-          <p style={{ color: t.led, fontFamily: BRICOLAGE, letterSpacing: '0.11em' }} className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[10px] font-bold uppercase mb-1"><CatIcon size={11} />{catLabel}{mode !== 'ok' && <span className="ml-1"><ModeTag mode={mode} isEN={isEN} /></span>}</p>
+          <p style={{ color: t.led, fontFamily: BRICOLAGE, letterSpacing: '0.11em' }} className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[10px] font-bold uppercase mb-1"><CatIcon size={11} />{catLabel}{demoFor(ex) && <span className="ml-1 inline-flex items-center rounded px-1.5 py-[1px] text-[9.5px] tracking-wider" style={{ color: '#ffa184', background: 'rgba(255,106,61,0.12)', border: '1px solid rgba(255,106,61,0.38)' }} title={isEN ? '3D demo available' : 'Dimostrazione 3D disponibile'}>3D</span>}{mode !== 'ok' && <span className="ml-1"><ModeTag mode={mode} isEN={isEN} /></span>}</p>
           <p style={{ color: colors.ink, opacity: done ? 0.72 : (mode === 'skip' ? 0.6 : 1) }} className="text-[15px] font-semibold leading-snug transition-opacity">{main}</p>
           {(dose || note) && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2">
@@ -4345,7 +2727,33 @@ const LazyPainChart = React.lazy(() => loadCharts().then((m) => ({ default: m.Pa
 // modello pesano: non devono rallentare il resto dell'app). Se il 3D non parte (telefono senza
 // WebGL o modulo non caricato) la schermata resta usabile con l'elenco delle zone.
 // ---------------------------------------------------------------------------------------
+// Testi in inglese: un modulo a parte, scaricato solo quando serve (chi usa l'app in italiano non lo carica).
+// Finché non è arrivato, l'app resta in italiano (di solito per una frazione di secondo).
+let EN = null;
+const loadEN = () => (EN ? Promise.resolve(EN) : import('./i18n_en.js').then((m) => { EN = m; return m; }));
 const Shield3D = React.lazy(() => import('./Shield3D.jsx'));
+// Dimostrazioni 3D degli esercizi (three.js e pose arrivano solo quando se ne apre una)
+const ExerciseDemo = React.lazy(() => import('./ExerciseDemo.jsx'));
+const DEMO_H = 340;
+const demoPoster = (id) => `${import.meta.env.BASE_URL || '/'}demos/${id}.webp`;
+// locandina ferma: mentre arriva il 3D, oppure con il lucchetto per chi non ha Premium
+function DemoPoster({ id, isEN, locked = false, onUpgrade }) {
+  return (
+    <div className="relative overflow-hidden rounded-[20px]" style={{ height: DEMO_H, background: '#0b130f', border: `1px solid ${LED_GREEN}24` }}>
+      <img src={demoPoster(id)} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover" style={locked ? { filter: 'blur(2px) brightness(0.42)', transform: 'scale(1.03)' } : { opacity: 0.9 }} />
+      {locked ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+          <span className="w-11 h-11 rounded-full grid place-items-center" style={{ background: 'rgba(245,196,81,0.14)', border: '1px solid rgba(245,196,81,0.4)', color: '#F5C451' }}><Lock size={18} weight="fill" /></span>
+          <p style={{ fontFamily: BRICOLAGE, color: '#FFFFFF', letterSpacing: '-0.01em' }} className="text-[18px] font-bold leading-tight mt-3">{isEN ? 'See how it\'s done, in 3D' : 'Guarda come si fa, in 3D'}</p>
+          <p style={{ color: colors.mutedInk }} className="text-[13px] leading-snug mt-1.5 max-w-[290px]">{isEN ? 'With Premium you see every 3D demo: the right movement, the muscles at work and a tip for each phase.' : 'Con Premium vedi tutte le dimostrazioni 3D: il movimento giusto, i muscoli che lavorano e un consiglio per ogni fase.'}</p>
+          <div className="mt-4"><GoldButton onClick={onUpgrade}><Lock size={13} weight="fill" />{isEN ? 'Unlock with Premium' : 'Sblocca con Premium'}</GoldButton></div>
+        </div>
+      ) : (
+        <p role="status" style={{ color: 'rgba(234,255,242,0.7)' }} className="absolute inset-x-0 bottom-4 text-center text-[12.5px]">{isEN ? 'Loading the demo…' : 'Carico la dimostrazione…'}</p>
+      )}
+    </div>
+  );
+}
 class LocalBoundary extends React.Component {
   constructor(props) { super(props); this.state = { failed: false }; }
   static getDerivedStateFromError() { return { failed: true }; }
@@ -4415,7 +2823,7 @@ function ExerciseHelpBody({ ex, isEN }) {
   const query = ex.text.replace(/\([^)]*\)/g, '').trim();
   const searchSuffix = isEN ? ' exercise correct technique' : ' esercizio tecnica corretta';
   const videoUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query + searchSuffix)}`;
-  const tips = (isEN ? formCuesEN : formCuesIT)[ex.cat] || [];
+  const tips = (isEN ? EN.formCuesEN : formCuesIT)[ex.cat] || [];
   const embedId = catVideoIds[ex.cat];
   return (
     <div className="os-well mt-1 p-3.5 space-y-2.5">
@@ -6297,7 +4705,7 @@ function toneButtonProps(tone) {
 // successivo. Si scorre anche col dito (sinistra/destra) o con le frecce della tastiera.
 // Alla fine il riepilogo, con l'azione finale (es. segnare la sessione di oggi → GOL).
 // ---------------------------------------------------------------------------------------
-function GuidedSession({ open, title, tone = 'green', exercises = [], doneFlags = null, onToggle, startIndex = 0, onClose, isEN, catLabels = {}, finish, levels, modeFor }) {
+function GuidedSession({ open, title, tone = 'green', exercises = [], doneFlags = null, onToggle, startIndex = 0, onClose, isEN, catLabels = {}, finish, levels, modeFor, demo3d = null }) {
   const t = DRILL_TONES[tone] || DRILL_TONES.green;
   const n = exercises.length;
   const checkable = typeof onToggle === 'function' && Array.isArray(doneFlags);
@@ -6382,7 +4790,7 @@ function GuidedSession({ open, title, tone = 'green', exercises = [], doneFlags 
 
   const onPointerDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (e.target.closest && e.target.closest('button, a, iframe, input')) return;
+    if (e.target.closest && e.target.closest('button, a, iframe, input, [data-noswipe]')) return;
     swipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId };
   };
   const onPointerMove = (e) => {
@@ -6415,6 +4823,9 @@ function GuidedSession({ open, title, tone = 'green', exercises = [], doneFlags 
 
   const split = ex ? splitDose(ex.text) : null;
   const CatIcon = ex ? (catIcons[ex.cat] || Circle) : Circle;
+  // dimostrazione 3D: con Premium sempre, senza Premium solo la prima della sessione (anteprima)
+  const demoInfo = ex && demo3d ? demoFor(ex) : null;
+  const demoOk = !!demoInfo && (demo3d.premium || idx === exercises.findIndex((e) => demoFor(e)));
 
   return (
     <div ref={rootRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="os-session outline-none" data-tone={tone} data-leaving={leaving ? 'true' : 'false'}>
@@ -6451,6 +4862,18 @@ function GuidedSession({ open, title, tone = 'green', exercises = [], doneFlags 
                 </div>
               )}
               {modeFor && modeFor(ex) !== 'ok' && <div className="mt-3"><ModeTag mode={modeFor(ex)} isEN={isEN} /></div>}
+              {demoInfo && (
+                <div className="mt-5" data-noswipe>
+                  {demoOk ? (
+                    <LocalBoundary key={`${idx}-${demoInfo.id}`}>
+                      <React.Suspense fallback={<DemoPoster id={demoInfo.id} isEN={isEN} />}>
+                        <ExerciseDemo demo={demoInfo} isEN={isEN} kit={demo3d.kit} height={DEMO_H} />
+                      </React.Suspense>
+                    </LocalBoundary>
+                  ) : <DemoPoster id={demoInfo.id} isEN={isEN} locked onUpgrade={demo3d.onUpgrade} />}
+                  {demoOk && !demo3d.premium && <p style={{ color: colors.mutedInk }} className="text-[11.5px] leading-snug mt-2 text-center">{isEN ? 'Free preview: with Premium you see every 3D demo.' : 'Anteprima gratuita: con Premium vedi tutte le dimostrazioni 3D.'}</p>}
+                </div>
+              )}
               <p style={{ fontFamily: BRICOLAGE, color: colors.mutedInk, letterSpacing: '0.1em' }} className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase mt-6 mb-2"><BookOpen size={13} />{isEN ? 'How to do it' : 'Come si fa'}</p>
               <ExerciseHelp ex={ex} isEN={isEN} levels={levels} />
               {n > 1 && <p style={{ color: colors.faint }} className="text-[11px] text-center mt-5">{isEN ? 'Swipe or use the arrows to move between exercises' : 'Scorri col dito o usa le frecce per passare da un esercizio all\'altro'}</p>}
@@ -6549,6 +4972,8 @@ export default function Offside() {
   // Festeggiamento dopo aver segnato la sessione di oggi (null quando non è visibile).
   const [celebration, setCelebration] = useState(null);
   const [language, setLanguage] = useState('it');
+  const [enReady, setEnReady] = useState(() => !!EN);
+  const [roleExMod, setRoleExMod] = useState(null); // allenamento zona + ruolo (Premium), caricato su richiesta
   const [premiumUnlocked, setPremiumUnlocked] = useState(false);
   // Percorsi già avviati prima del blocco della fase 3: restano gratis fino alla fine (vedi deriveLegacyInjuries).
   const [legacyInjuries, setLegacyInjuries] = useState([]);
@@ -6563,30 +4988,30 @@ export default function Offside() {
   const [cookieChoice, setCookieChoice] = useState(() => {
     try { return localStorage.getItem(COOKIE_CONSENT_KEY); } catch (err) { return null; }
   });
-  const isEN = language === 'en';
-  const injuriesData = isEN ? injuriesDataEN : injuriesDataIT;
-  const preventionData = isEN ? preventionDataEN : preventionDataIT;
-  const catLabels = isEN ? catLabelsEN : catLabelsIT;
-  const mechanismLabels = isEN ? mechanismLabelsEN : mechanismLabelsIT;
-  const formCues = isEN ? formCuesEN : formCuesIT;
-  const severityLabels = isEN ? severityLabelsEN : severityLabelsIT;
-  const severityInfo = isEN ? severityInfoEN : severityInfoIT;
-  const feelingOptions = isEN ? feelingOptionsEN : feelingOptionsIT;
-  const stiffnessOptions = isEN ? stiffnessOptionsEN : stiffnessOptionsIT;
+  const isEN = language === 'en' && enReady;
+  const injuriesData = isEN ? EN.injuriesDataEN : injuriesDataIT;
+  const preventionData = isEN ? EN.preventionDataEN : preventionDataIT;
+  const catLabels = isEN ? EN.catLabelsEN : catLabelsIT;
+  const mechanismLabels = isEN ? EN.mechanismLabelsEN : mechanismLabelsIT;
+  const formCues = isEN ? EN.formCuesEN : formCuesIT;
+  const severityLabels = isEN ? EN.severityLabelsEN : severityLabelsIT;
+  const severityInfo = isEN ? EN.severityInfoEN : severityInfoIT;
+  const feelingOptions = isEN ? EN.feelingOptionsEN : feelingOptionsIT;
+  const stiffnessOptions = isEN ? EN.stiffnessOptionsEN : stiffnessOptionsIT;
   const dailyGuidance = isEN ? dailyGuidanceEN : dailyGuidanceIT;
-  const redFlags = isEN ? redFlagsEN : redFlagsIT;
-  const riceSteps = isEN ? riceStepsEN : riceStepsIT;
-  const riceAvoid = isEN ? riceAvoidEN : riceAvoidIT;
-  const injuryScenarios = isEN ? injuryScenariosEN : injuryScenariosIT;
-  const playerPositions = isEN ? playerPositionsEN : playerPositionsIT;
-  const playerLevels = isEN ? playerLevelsEN : playerLevelsIT;
-  const regionRoleExercises = isEN ? regionRoleExercisesEN : regionRoleExercisesIT;
-  const dateChips = isEN ? dateChipsEN : dateChipsIT;
-  const mechanismOptions = isEN ? mechanismOptionsEN : mechanismOptionsIT;
-  const popOptions = isEN ? popOptionsEN : popOptionsIT;
-  const weightOptions = isEN ? weightOptionsEN : weightOptionsIT;
-  const swellingOptions = isEN ? swellingOptionsEN : swellingOptionsIT;
-  const regionLabels = isEN ? regionLabelsEN : regionLabelsIT;
+  const redFlags = isEN ? EN.redFlagsEN : redFlagsIT;
+  const riceSteps = isEN ? EN.riceStepsEN : riceStepsIT;
+  const riceAvoid = isEN ? EN.riceAvoidEN : riceAvoidIT;
+  const injuryScenarios = isEN ? EN.injuryScenariosEN : injuryScenariosIT;
+  const playerPositions = isEN ? EN.playerPositionsEN : playerPositionsIT;
+  const playerLevels = isEN ? EN.playerLevelsEN : playerLevelsIT;
+  const regionRoleExercises = roleExMod ? (isEN ? roleExMod.regionRoleExercisesEN : roleExMod.regionRoleExercisesIT) : null;
+  const dateChips = isEN ? EN.dateChipsEN : dateChipsIT;
+  const mechanismOptions = isEN ? EN.mechanismOptionsEN : mechanismOptionsIT;
+  const popOptions = isEN ? EN.popOptionsEN : popOptionsIT;
+  const weightOptions = isEN ? EN.weightOptionsEN : weightOptionsIT;
+  const swellingOptions = isEN ? EN.swellingOptionsEN : swellingOptionsIT;
+  const regionLabels = isEN ? EN.regionLabelsEN : regionLabelsIT;
   const [shareCopied, setShareCopied] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [confirmingTeamRevoke, setConfirmingTeamRevoke] = useState(false);
@@ -6609,13 +5034,23 @@ export default function Offside() {
   const [historyAdd, setHistoryAdd] = useState(null); // foglio "aggiungi infortunio passato": null chiuso | { zone, key, side, when, times, surgery }
   const [historyDel, setHistoryDel] = useState(null);
   const [kitOpen, setKitOpen] = useState(false);
+  const [demoSheet, setDemoSheet] = useState(null);   // esercizio del giorno in 3D (Home)
+  // Da computer il foglio della dimostrazione si chiude anche con Esc, come la X.
+  useEffect(() => {
+    if (!demoSheet) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setDemoSheet(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [demoSheet]);
   const shieldFromRef = useRef('regions');
   const lastHistoryAddRef = useRef(null);
   // "Dicci chi sei" (facoltativo) dopo l'abbonamento nell'app: le risposte vanno su RevenueCat come attributi del cliente.
   const [customerProfile, setCustomerProfileState] = useState(null); // { name, team, role, source, email, emailConsent, sentAt } | { skippedAt }
   const [aboutOpen, setAboutOpen] = useState(false);
   const [aboutDraft, setAboutDraft] = useState(null);
-  const [aboutStatus, setAboutStatus] = useState('idle'); // idle | sending | sent | cleared | bademail | error
+  const [aboutStatus, setAboutStatus] = useState('idle');
+  const [preventionLog, setPreventionLog] = useState([]); // giorni (YYYY-MM-DD) con prevenzione fatta: Sessione Scudo, esercizi di una zona
+  const [onbStep, setOnbStep] = useState(0); // onboarding: 0 = chi sei in campo, 1 = infortuni passati // idle | sending | sent | cleared | bademail | error
   // Redesign: capitolo del percorso (Oggi / Fase / Progressi), sessione guidata aperta,
   // domanda corrente del triage (una alla volta).
   const [trackerChapter, setTrackerChapter] = useState('oggi');
@@ -6746,10 +5181,12 @@ export default function Offside() {
           setPlayerPosition(loaded.playerPosition || null);
           setPreventionProgress(loaded.preventionProgress || {});
           setWarmupLog(Array.isArray(loaded.warmupLog) ? loaded.warmupLog : []);
+          setPreventionLog(Array.isArray(loaded.preventionLog) ? loaded.preventionLog : []);
           setInjuryHistory(Array.isArray(loaded.injuryHistory) ? loaded.injuryHistory.filter((h) => h && WATCH[h.key]) : []);
           setShieldKit(loaded.shieldKit && typeof loaded.shieldKit === 'object' ? loaded.shieldKit : null);
           setCustomerProfileState(loaded.customerProfile && typeof loaded.customerProfile === 'object' ? loaded.customerProfile : null);
           setLanguage(loaded.language || 'it');
+          if (loaded.language === 'en') { try { await loadEN(); setEnReady(true); } catch (err) { /* resta in italiano */ } }
           setPremiumUnlocked(!!loaded.premiumUnlocked);
           // Chi aveva già un percorso in corso lo finisce gratis: l'elenco si calcola UNA volta, al primo
           // avvio dopo l'aggiornamento, e si salva. Dopo di allora un percorso nuovo non entra mai nell'elenco.
@@ -6940,7 +5377,7 @@ export default function Offside() {
   // Un foglio, la sessione guidata o il GOL aperti aggiungono una voce alla cronologia: così il
   // tasto Indietro di Android li chiude invece di uscire dall'app. Chiusi dai loro pulsanti, la
   // voce si toglie (e il popstate che ne segue si ignora).
-  const layerFlags = [!!celebration, !!session, !!showRedFlags, sourcesFor !== null, screen === 'regions' && !!expandedPrevention, screen === 'regions' && !!warmupOpen, !!historyAdd, kitOpen, aboutOpen];
+  const layerFlags = [!!celebration, !!session, !!showRedFlags, sourcesFor !== null, screen === 'regions' && !!expandedPrevention, screen === 'regions' && !!warmupOpen, !!historyAdd, kitOpen, aboutOpen, !!demoSheet];
   const anyLayer = layerFlags.some(Boolean);
   // Con due livelli (sessione sopra il foglio) "indietro" chiude quello in cima: se ne resta uno
   // aperto la voce si rimette, per questo l'effetto riparte a ogni cambio di livello.
@@ -6985,7 +5422,7 @@ export default function Offside() {
     }
   }, []);
 
-  const snapshot = (overrides = {}) => ({ selectedInjury, activePhase, progress, injuryDates, injurySeverities, dailyLog, wellnessCheckins, movementScreenings, playerPosition, preventionProgress, warmupLog, language, premiumUnlocked, criteriaChecked, installDismissed, userProfile, onboardingProfileDone, injuryRecurrence, teamAuth, myTeamMembership, disclaimerAcceptedAt, legacyInjuries, reminder, injuryHistory, shieldKit, customerProfile, ...overrides });
+  const snapshot = (overrides = {}) => ({ selectedInjury, activePhase, progress, injuryDates, injurySeverities, dailyLog, wellnessCheckins, movementScreenings, playerPosition, preventionProgress, warmupLog, language, premiumUnlocked, criteriaChecked, installDismissed, userProfile, onboardingProfileDone, injuryRecurrence, teamAuth, myTeamMembership, disclaimerAcceptedAt, legacyInjuries, reminder, injuryHistory, shieldKit, customerProfile, preventionLog, ...overrides });
 
   // Premium del percorso: le prime FREE_PHASES fasi sono gratis; dalla terza serve Premium, salvo per i percorsi
   // già avviati prima di questo aggiornamento. Panoramica e criteri per entrare in ogni fase restano sempre gratis.
@@ -7203,6 +5640,25 @@ export default function Offside() {
       persist(snapshot({ premiumUnlocked: iapChange.on }));
     }
   }, [iapChange]);
+
+  useEffect(() => {
+    if (language !== 'en' || enReady) return undefined;
+    let alive = true;
+    loadEN().then(() => { if (alive) setEnReady(true); }).catch(() => {});
+    return () => { alive = false; };
+  }, [language, enReady]);
+  // Scudo 3D: codice e modello si scaricano in anticipo (durante l'onboarding o appena si apre la Home),
+  // così il corpo compare subito invece di arrivare dopo.
+  useEffect(() => {
+    if (loading || !['onboarding', 'regions', 'shield', 'premium'].includes(screen)) return;
+    prefetchShieldModel().catch(() => {});
+    import('./Shield3D.jsx').catch(() => {});
+  }, [loading, screen]);
+  // Allenamento zona + ruolo: si scarica quando si apre Premium con l'abbonamento attivo.
+  useEffect(() => {
+    if (roleExMod || screen !== 'premium' || !premiumUnlocked) return;
+    import('./roleExercises.js').then((m) => setRoleExMod(m)).catch(() => {});
+  }, [screen, premiumUnlocked, roleExMod]);
 
   // "Dicci chi sei" anche per chi era già abbonato con Apple prima di questo aggiornamento: una volta sola,
   // in Home, qualche secondo dopo l'apertura. Chiuso o saltato non ricompare (resta in Premium).
@@ -7845,7 +6301,21 @@ export default function Offside() {
     const nextForRegion = { ...current, [exIdx]: !current[exIdx] };
     const next = { ...preventionProgress, [regionKey]: nextForRegion };
     setPreventionProgress(next);
-    persist(snapshot({ preventionProgress: next }));
+    // segnare un esercizio fatto conta come giorno di prevenzione (obiettivo della settimana)
+    const today = localDayKey();
+    const logIt = nextForRegion[exIdx] && !preventionLog.includes(today);
+    const nextLog = logIt ? [...preventionLog, today].sort().slice(-180) : preventionLog;
+    if (logIt) setPreventionLog(nextLog);
+    persist(snapshot({ preventionProgress: next, preventionLog: nextLog }));
+  };
+  const markPreventionToday = () => {
+    const today = localDayKey();
+    if (preventionLog.includes(today)) return;
+    const next = [...preventionLog, today].sort().slice(-180);
+    setPreventionLog(next);
+    persist(snapshot({ preventionLog: next }));
+    trackEvent('prevention_day_done');
+    haptic('success');
   };
 
   const todayKey = () => toISODate(new Date());
@@ -8265,11 +6735,11 @@ export default function Offside() {
 
   if (screen === 'cover') {
     const coverPoints = isEN ? [
-      { icon: ShieldCheck, text: 'Prevent the most common injuries, before they happen.' },
+      { icon: ShieldCheck, text: 'See in 3D the areas of your body to protect, from your past injuries.' },
       { icon: Bandage, text: 'Know what to do in the first few minutes, if you get hurt.' },
       { icon: Heartbeat, text: 'Follow a phased recovery path, step by step.' },
     ] : [
-      { icon: ShieldCheck, text: 'Previeni gli infortuni più comuni, prima che succedano.' },
+      { icon: ShieldCheck, text: 'Vedi in 3D le zone del corpo da proteggere, dai tuoi infortuni passati.' },
       { icon: Bandage, text: 'Sai cosa fare nei primi minuti, se ti fai male.' },
       { icon: Heartbeat, text: 'Segui un percorso di recupero a fasi, passo dopo passo.' },
     ];
@@ -8322,9 +6792,13 @@ export default function Offside() {
             </div>
           </div>
 
-          <div className="flex-1 flex flex-col justify-center mb-5">
+          <div className="relative flex-1 flex flex-col justify-end mb-5 min-h-[150px]">
+            {/* Il manichino a raggi X dei video (immagine leggera, niente 3D sulla copertina: si apre subito). */}
+            <img src="/shield-cover.webp" alt="" aria-hidden="true" width="322" height="744" decoding="async" fetchPriority="low" draggable="false"
+              className="os-cover-body absolute left-1/2 -translate-x-1/2 bottom-[20%] h-[80%] w-auto max-w-none pointer-events-none select-none"
+              style={{ '--d': '1.35s', filter: 'brightness(1.15) drop-shadow(0 0 28px rgba(125,255,168,0.2))' }} />
             {/* Sempre su una riga: la misura segue sia la larghezza sia l'altezza dello schermo. */}
-            <h1 className="os-cond font-extrabold leading-[0.86] whitespace-nowrap" style={{ letterSpacing: '-0.03em', fontSize: 'clamp(70px, min(25vw, 14vh), 112px)' }} aria-label="Offside">
+            <h1 className="os-cond relative font-extrabold leading-[0.86] whitespace-nowrap" style={{ letterSpacing: '-0.03em', fontSize: 'clamp(70px, min(25vw, 14vh), 112px)' }} aria-label="Offside">
               {'OFFSIDE'.split('').map((ch, i) => (
                 <span key={i} className="os-letter-in" style={{ '--d': `${1.85 + i * 0.06}s`, color: i < 3 ? '#FFFFFF' : LED_GREEN, textShadow: i < 3 ? '0 0 40px rgba(255,255,255,0.12)' : `0 0 30px ${LED_GREEN}66` }} aria-hidden="true">{ch}</span>
               ))}
@@ -8389,58 +6863,129 @@ export default function Offside() {
   }
 
   if (screen === 'onboarding') {
-    const finishOnboarding = () => { setOnboardingProfileDone(true); persist(snapshot({ onboardingProfileDone: true })); setScreen('regions'); };
+    const finishOnboarding = () => {
+      setOnboardingProfileDone(true);
+      persist(snapshot({ onboardingProfileDone: true }));
+      trackEvent('onboarding_done', { history: injuryHistory.length, level: userProfile.level || 'none', position: playerPosition || 'none' });
+      setOnbStep(0);
+      setScreen('regions');
+    };
+    // Infortuni più comuni nel calcio, da toccare per metterli nello storico (gli altri si aggiungono dallo Scudo).
+    const ONB_INJURIES = ['hamstring', 'ankle', 'groin', 'acl', 'meniscus', 'mcl', 'calf', 'quad', 'achilles', 'lowback'];
+    const onbLabel = (k) => (HISTORY_EXTRA[k] ? (isEN ? HISTORY_EXTRA[k].en : HISTORY_EXTRA[k].it) : (injuriesData[k] ? injuriesData[k].label : k));
+    const onbZone = (k) => (HISTORY_EXTRA[k] ? HISTORY_EXTRA[k].zone : regionOfInjury(k, injuriesData));
+    const onbSave = (next) => { setInjuryHistory(next); persist(snapshot({ injuryHistory: next })); };
+    const onbToggle = (k) => {
+      haptic(8);
+      if (injuryHistory.some((h) => h.key === k)) onbSave(injuryHistory.filter((h) => h.key !== k));
+      else onbSave([...injuryHistory, { id: `${Date.now()}-${k}`, key: k, side: SHIELD_SIDED[onbZone(k)] ? '?' : 'B', when: 'y1', times: 1, surgery: k === 'acl' }]);
+    };
+    const onbSet = (k, patch) => { haptic(6); onbSave(injuryHistory.map((h) => (h.key === k ? { ...h, ...patch } : h))); };
+    const pill = (on, text, onClick, key) => (
+      <button key={key} type="button" aria-pressed={on} onClick={onClick} className="os-focus os-press rounded-full px-3 py-1.5 text-[12.5px] font-semibold" style={{ background: on ? LED_GREEN : 'rgba(255,255,255,0.05)', color: on ? '#03130A' : colors.ink, border: `1px solid ${on ? LED_GREEN : 'rgba(255,255,255,0.12)'}` }}>{text}</button>
+    );
+    const selectCard = (on, onClick, children, key) => (
+      <button data-rv="pop" type="button" aria-pressed={on} key={key} onClick={onClick} style={{ background: on ? 'linear-gradient(180deg, rgba(125,255,168,0.18), rgba(125,255,168,0.06))' : 'rgba(255,255,255,0.04)', border: `1.5px solid ${on ? LED_GREEN + 'AA' : 'rgba(255,255,255,0.1)'}`, boxShadow: on ? `0 0 0 4px ${colors.accent}1F, 0 12px 26px -14px ${LED_GREEN}88` : 'none', transition: 'all 240ms ease' }} className="os-focus os-press relative flex flex-col items-start justify-between gap-4 rounded-[20px] p-3.5 text-left min-h-[84px]">
+        {children}
+        {on && <span className="absolute top-3 right-3 w-6 h-6 rounded-full flex items-center justify-center os-check-pop" style={{ background: LED_GREEN }}><Check size={13} color="#03130A" weight="bold" /></span>}
+      </button>
+    );
+    const picked = ONB_INJURIES.filter((k) => injuryHistory.some((h) => h.key === k));
     return (
       <div style={bodyFont} className="relative w-full min-h-[100dvh]">
         <StadiumBackdrop />
         <main className={`os-shell w-full max-w-[560px] mx-auto min-h-[100dvh] px-6 sm:px-10 flex flex-col ${!cookieChoice ? 'pb-56' : 'pb-8'}`} style={{ paddingTop: 'calc(18px + env(safe-area-inset-top, 0px))' }}>
-          <div className="flex items-center justify-between h-12 mb-6">
-            <LogoMark size={26} color={LED_GREEN} glow />
+          <div className="flex items-center justify-between h-12 mb-5">
+            {onbStep > 0 ? (
+              <button onClick={() => setOnbStep(0)} className="os-focus os-icon-btn rounded-full" aria-label={isEN ? 'Back' : 'Indietro'}><ArrowLeft size={17} color={colors.ink} /></button>
+            ) : <LogoMark size={26} color={LED_GREEN} glow />}
+            <div className="flex items-center gap-1.5" aria-label={isEN ? `Step ${onbStep + 1} of 2` : `Passo ${onbStep + 1} di 2`}>
+              {[0, 1].map((i) => <span key={i} className="h-1.5 rounded-full" style={{ width: i === onbStep ? 26 : 10, background: i <= onbStep ? LED_GREEN : 'rgba(255,255,255,0.16)', boxShadow: i === onbStep ? `0 0 10px ${LED_GREEN}88` : 'none', transition: 'all 300ms ease' }} />)}
+            </div>
             <button onClick={finishOnboarding} className="os-focus os-icon-btn rounded-full" aria-label={isEN ? 'Skip' : 'Salta'}>
               <X size={17} color={colors.mutedInk} />
             </button>
           </div>
-          <h1 data-rv="" style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.025em' }} className="text-[32px] font-bold leading-[1.05] mb-2">{isEN ? 'What level do you play at?' : 'A che livello giochi?'}</h1>
-          <p data-rv="" style={{ color: colors.mutedInk }} className="text-sm leading-relaxed mb-7">{isEN ? 'Helps set the right tone for your recovery. You can skip this and add it later.' : 'Aiuta a impostare il tono giusto per il tuo recupero. Puoi saltarlo e aggiungerlo più tardi.'}</p>
 
-          <p className="os-label mb-3" style={{ color: colors.mutedInk }}>{isEN ? 'Playing level' : 'Categoria'}</p>
-          <div className="grid grid-cols-2 gap-2.5 mb-8">
-            {playerLevels.map((lvl, i) => {
-              const on = userProfile.level === lvl.key;
-              return (
-                <button data-rv="pop" aria-pressed={on} key={lvl.key} onClick={() => { haptic(8); setUserProfile({ ...userProfile, level: lvl.key }); }} style={{ background: on ? 'linear-gradient(180deg, rgba(125,255,168,0.18), rgba(125,255,168,0.06))' : 'rgba(255,255,255,0.04)', border: `1.5px solid ${on ? LED_GREEN + 'AA' : 'rgba(255,255,255,0.1)'}`, boxShadow: on ? `0 0 0 4px ${colors.accent}1F, 0 12px 26px -14px ${LED_GREEN}88` : 'none', transition: 'all 240ms ease' }} className="os-focus os-press relative flex flex-col items-start justify-between gap-5 rounded-[20px] p-3.5 text-left min-h-[96px]">
-                  <span className="flex items-end gap-[3px] h-6" aria-hidden="true">
-                    {[0, 1, 2, 3].map((b) => <span key={b} className="w-[5px] rounded-full" style={{ height: 8 + b * 5, background: b <= i ? (on ? LED_GREEN : 'rgba(125,255,168,0.55)') : 'rgba(255,255,255,0.12)', boxShadow: b <= i && on ? `0 0 8px ${LED_GREEN}` : 'none', transition: 'background 220ms ease, box-shadow 220ms ease' }} />)}
-                  </span>
-                  <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[14.5px] font-bold leading-tight">{lvl.label}</span>
-                  {on && <span className="absolute top-3 right-3 w-6 h-6 rounded-full flex items-center justify-center os-check-pop" style={{ background: LED_GREEN }}><Check size={13} color="#03130A" weight="bold" /></span>}
-                </button>
-              );
-            })}
-          </div>
+          {onbStep === 0 ? (
+            <div key="s0" className="flex flex-col flex-1 os-pane-in">
+              <h1 data-rv="" style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.025em' }} className="text-[32px] font-bold leading-[1.05] mb-2">{isEN ? 'Who are you on the pitch?' : 'Chi sei in campo?'}</h1>
+              <p data-rv="" style={{ color: colors.mutedInk }} className="text-sm leading-relaxed mb-6">{isEN ? 'It tunes your recovery and your Shield. Everything stays on your phone, and you can skip it.' : 'Serve a regolare il percorso e il tuo Scudo. Resta tutto sul telefono, e puoi saltarlo.'}</p>
 
-          <div className="flex items-center gap-2 mb-3">
-            <Lock size={12} color={colors.premiumGold} weight="fill" />
-            <p className="os-label" style={{ color: colors.mutedInk }}>{isEN ? 'Position (Premium)' : 'Ruolo (Premium)'}</p>
-          </div>
-          <div className="relative mb-2" data-rv="">
-            <div style={{ filter: 'blur(4px)', pointerEvents: 'none' }} className="grid grid-cols-2 gap-2.5" aria-hidden="true">
-              {playerPositions.map((pos) => (
-                <div key={pos.key} style={{ background: 'rgba(255,255,255,0.05)', border: '1.5px solid rgba(245,196,81,0.3)', color: colors.ink }} className="rounded-2xl py-3.5 text-sm font-semibold text-center">{pos.label}</div>
-              ))}
+              <p className="os-label mb-3" style={{ color: colors.mutedInk }}>{isEN ? 'Playing level' : 'Categoria'}</p>
+              <div className="grid grid-cols-2 gap-2.5 mb-6">
+                {playerLevels.map((lvl, i) => selectCard(userProfile.level === lvl.key, () => { haptic(8); setUserProfile({ ...userProfile, level: lvl.key }); }, (
+                  <>
+                    <span className="flex items-end gap-[3px] h-6" aria-hidden="true">
+                      {[0, 1, 2, 3].map((b) => <span key={b} className="w-[5px] rounded-full" style={{ height: 8 + b * 5, background: b <= i ? (userProfile.level === lvl.key ? LED_GREEN : 'rgba(125,255,168,0.55)') : 'rgba(255,255,255,0.12)', transition: 'background 220ms ease' }} />)}
+                    </span>
+                    <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[14.5px] font-bold leading-tight">{lvl.label}</span>
+                  </>
+                ), lvl.key))}
+              </div>
+
+              <p className="os-label mb-3" style={{ color: colors.mutedInk }}>{isEN ? 'Position' : 'Ruolo'}</p>
+              <div className="grid grid-cols-2 gap-2.5 mb-6">
+                {playerPositions.map((pos) => selectCard(playerPosition === pos.key, () => { haptic(8); setPlayerPosition(playerPosition === pos.key ? null : pos.key); }, (
+                  <>
+                    <span style={{ fontFamily: BEBAS, color: playerPosition === pos.key ? LED_GREEN : 'rgba(125,255,168,0.6)' }} className="text-[26px] leading-none" aria-hidden="true">{POSITION_NUMBERS[pos.key] || '•'}</span>
+                    <span style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[14.5px] font-bold leading-tight">{pos.label}</span>
+                  </>
+                ), pos.key))}
+              </div>
+
+              <label className="block mb-8">
+                <span className="os-label block mb-2" style={{ color: colors.mutedInk }}>{isEN ? 'Age (optional)' : 'Età (facoltativa)'}</span>
+                <input type="number" inputMode="numeric" min={8} max={60} value={userProfile.age || ''} placeholder={isEN ? 'e.g. 24' : 'es. 24'}
+                  onChange={(e) => setUserProfile({ ...userProfile, age: e.target.value.replace(/\D/g, '').slice(0, 2) })}
+                  className="os-focus w-32 rounded-2xl px-4 py-3 text-[16px] bg-white/5 border border-white/10 placeholder:text-white/30" style={{ color: colors.ink }} />
+                <span className="block text-[12px] leading-snug mt-2" style={{ color: colors.mutedInk }}>{isEN ? 'With age, the risk of some muscle strains changes.' : 'Con l\'età cambia il rischio di alcuni strappi muscolari.'}</span>
+              </label>
+
+              <div className="flex-1" />
+              <button onClick={() => { haptic(8); persist(snapshot({})); setOnbStep(1); window.scrollTo(0, 0); }} className="os-focus os-btn os-btn-primary w-full py-4 text-[14px] uppercase tracking-wide mb-2">
+                {isEN ? 'Next' : 'Avanti'}<ArrowRight size={17} />
+              </button>
             </div>
-            <button onClick={() => { finishOnboarding(); setScreen('premium'); }} className="os-focus absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-2xl" style={{ backgroundColor: 'rgba(4,10,7,0.45)' }}>
-              <span style={{ background: GOLD_GRADIENT, color: '#0B121A' }} className="text-[11px] font-bold uppercase tracking-wide px-3.5 py-2 rounded-full shadow-lg">{isEN ? 'Unlock Premium' : 'Sblocca Premium'}</span>
-            </button>
-          </div>
-          <p style={{ color: colors.mutedInk }} className="text-[12px] leading-relaxed mb-8">{isEN ? 'Premium tailors training and recovery tips to your exact position.' : 'Premium adatta allenamento e consigli di recupero al tuo ruolo esatto.'}</p>
-
-          <div className="flex-1" />
-
-          <button onClick={finishOnboarding} className="os-focus os-btn os-btn-primary w-full py-4 text-[14px] uppercase tracking-wide mb-3">
-            {isEN ? 'Continue without Premium' : 'Continua senza Premium'}<ArrowRight size={17} />
-          </button>
-          <p style={{ color: colors.mutedInk }} className="text-[11.5px] text-center">{isEN ? 'You can unlock Premium anytime from your profile.' : 'Puoi sbloccare Premium quando vuoi dal tuo profilo.'}</p>
+          ) : (
+            <div key="s1" className="flex flex-col flex-1 os-pane-in">
+              <h1 data-rv="" style={{ fontFamily: BRICOLAGE, color: colors.ink, letterSpacing: '-0.025em' }} className="text-[32px] font-bold leading-[1.05] mb-2">{isEN ? 'Any past injuries?' : 'Hai avuto infortuni in passato?'}</h1>
+              <p data-rv="" style={{ color: colors.mutedInk }} className="text-sm leading-relaxed mb-5">{isEN ? 'A past injury is the main risk factor for a new one. Tap the ones you had: your 3D Shield starts from here.' : 'Un infortunio passato è il primo fattore di rischio per uno nuovo. Tocca quelli che hai avuto: il tuo Scudo 3D parte da qui.'}</p>
+              <div className="flex flex-wrap gap-2 mb-5">
+                {ONB_INJURIES.filter((k) => HISTORY_EXTRA[k] || injuriesData[k]).map((k) => {
+                  const on = injuryHistory.some((h) => h.key === k);
+                  return (
+                    <button key={k} type="button" aria-pressed={on} onClick={() => onbToggle(k)} className="os-focus os-press inline-flex items-center gap-1.5 rounded-full px-3.5 py-2.5 text-[13.5px] font-semibold" style={{ background: on ? 'rgba(125,255,168,0.16)' : 'rgba(255,255,255,0.05)', color: on ? '#FFFFFF' : colors.ink, border: `1.5px solid ${on ? LED_GREEN : 'rgba(255,255,255,0.12)'}` }}>
+                      {on ? <Check size={14} color={LED_GREEN} weight="bold" /> : <Plus size={14} color={colors.mutedInk} />}{onbLabel(k)}
+                    </button>
+                  );
+                })}
+              </div>
+              {picked.length > 0 && (
+                <div className="space-y-2.5 mb-5">
+                  {picked.map((k) => {
+                    const h = injuryHistory.find((x) => x.key === k);
+                    const sided = SHIELD_SIDED[onbZone(k)];
+                    return (
+                      <div key={k} className="os-panel-flat p-3.5">
+                        <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[14.5px] font-bold leading-snug">{onbLabel(k)}</p>
+                        {sided && (
+                          <div className="flex flex-wrap gap-1.5 mt-2.5">{SIDE_OPTIONS.map((o) => pill(h.side === o.key, isEN ? o.en : o.it, () => onbSet(k, { side: o.key }), o.key))}</div>
+                        )}
+                        <div className="flex flex-wrap gap-1.5 mt-2">{WHEN_OPTIONS.map((o) => pill(h.when === o.key, isEN ? o.en : o.it, () => onbSet(k, { when: o.key }), o.key))}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <p style={{ color: colors.mutedInk }} className="text-[12px] leading-relaxed mb-6">{isEN ? 'Others, and how many times, you can add later from the Shield. Everything stays on your phone.' : 'Gli altri, e quante volte, li aggiungi dopo dallo Scudo. Resta tutto sul telefono.'}</p>
+              <div className="flex-1" />
+              <button onClick={finishOnboarding} className="os-focus os-btn os-btn-primary w-full py-4 text-[14px] uppercase tracking-wide mb-2">
+                {injuryHistory.length ? (isEN ? 'Light up your Shield' : 'Accendi il tuo Scudo') : (isEN ? 'No past injuries' : 'Non ho avuto infortuni')}<ArrowRight size={17} />
+                <span className="os-sheen" aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </main>
         {!cookieChoice && <CookieBanner isEN={isEN} onChoice={handleCookieChoice} />}
       </div>
@@ -8541,8 +7086,8 @@ export default function Offside() {
   const otherActiveKeys = activeInjuryKeys.filter((k) => k !== heroKey);
   const preventionDoneCount = Object.values(preventionProgress || {}).reduce((sum, region) => sum + Object.values(region || {}).filter(Boolean).length, 0);
   const totalInjuryCount = Object.values(regions).reduce((sum, r) => sum + r.injuries.filter((k) => injuriesData[k]).length, 0);
-  const preventionExtras = isEN ? preventionExtrasEN : preventionExtrasIT;
-  const warmupRoutine = isEN ? warmupRoutineEN : warmupRoutineIT;
+  const preventionExtras = isEN ? EN.preventionExtrasEN : preventionExtrasIT;
+  const warmupRoutine = isEN ? EN.warmupRoutineEN : warmupRoutineIT;
   const warmupExerciseCount = warmupRoutine.reduce((n, part) => n + part.exercises.length, 0);
   const warmupMinutes = warmupRoutine.reduce((n, part) => n + part.minutes, 0);
   const localToday = localDayKey();
@@ -8557,6 +7102,26 @@ export default function Offside() {
   })();
   const warmupWeekCount = weekDays.filter((d) => d.done).length;
   const warmupDoneToday = warmupLog.includes(localToday);
+  // Obiettivo della settimana: almeno 2 giorni di prevenzione (riscaldamento, Sessione Scudo o esercizi di una
+  // zona; lo stesso "2 volte a settimana" del riscaldamento). Serie = settimane di fila con l'obiettivo.
+  const WEEK_GOAL = 2;
+  const prevDays = new Set([...warmupLog, ...preventionLog]);
+  const mondayOf = (iso) => { const d = new Date(`${iso}T12:00:00`); return localDayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7), 12)); };
+  const weekCounts = {};
+  prevDays.forEach((iso) => { const w = mondayOf(iso); weekCounts[w] = (weekCounts[w] || 0) + 1; });
+  const thisMonday = mondayOf(localToday);
+  const lastMonday = (() => { const d = new Date(`${thisMonday}T12:00:00`); d.setDate(d.getDate() - 7); return localDayKey(d); })();
+  const weekDone = weekCounts[thisMonday] || 0;
+  const lastWeekCount = weekCounts[lastMonday] || 0;
+  const weekStreak = (() => {
+    let n = 0;
+    const d = new Date(`${thisMonday}T12:00:00`);
+    if (weekDone < WEEK_GOAL) d.setDate(d.getDate() - 7);   // la settimana in corso conta solo quando è fatta
+    for (let i = 0; i < 104 && (weekCounts[localDayKey(d)] || 0) >= WEEK_GOAL; i++) { n += 1; d.setDate(d.getDate() - 7); }
+    return n;
+  })();
+  const prevWeekDays = weekDays.map((d) => ({ ...d, done: prevDays.has(d.iso) }));
+  const preventionDoneToday = prevDays.has(localToday);
   const coveredRegions = Object.keys(preventionData).filter((k) => Object.values(preventionProgress[k] || {}).some(Boolean));
   const historyRegions = [...new Set(Object.keys(injuryDates).filter((k) => injuriesData[k]).map((k) => regionOfInjury(k, injuriesData)).filter(Boolean))];
   const recommendedRegions = (historyRegions.length ? historyRegions : ['thigh', 'hip_groin', 'knee', 'ankle_foot']).slice(0, 4);
@@ -8577,17 +7142,21 @@ export default function Offside() {
       return [
         {
           key: 'annual', title: isEN ? 'Yearly' : 'Annuale',
-          badge: a.intro ? offerBadge : (saving >= 5 ? `−${saving}%` : null),
-          price: a.intro?.priceString || a.priceString, per: isEN ? 'per year' : "all'anno",
-          sub: a.intro
+          badge: isTrial(a.intro) ? (isEN ? 'Free trial' : 'Prova gratis') : a.intro ? offerBadge : (saving >= 5 ? `−${saving}%` : null),
+          price: isTrial(a.intro) ? a.priceString : (a.intro?.priceString || a.priceString), per: isEN ? 'per year' : "all'anno",
+          sub: isTrial(a.intro)
+            ? (isEN ? `${trialLen(a.intro, true)} free, then ${a.priceString} per year` : `${trialLen(a.intro, false)} gratis, poi ${a.priceString} all'anno`)
+            : a.intro
             ? (isEN ? `${introSpan(a.intro, true)}, then ${a.priceString} per year` : `${introSpan(a.intro, false)}, poi ${a.priceString} all'anno`)
             : (a.pricePerMonthString ? (isEN ? `${a.pricePerMonthString} a month, one payment a year` : `${a.pricePerMonthString} al mese, un pagamento l'anno`) : ''),
         },
         {
           key: 'monthly', title: isEN ? 'Monthly' : 'Mensile',
-          badge: m.intro ? offerBadge : null,
-          price: m.intro?.priceString || m.priceString || (isEN ? NATIVE_PRICE.en : NATIVE_PRICE.it), per: isEN ? 'per month' : 'al mese',
-          sub: m.intro
+          badge: isTrial(m.intro) ? (isEN ? 'Free trial' : 'Prova gratis') : m.intro ? offerBadge : null,
+          price: (isTrial(m.intro) ? m.priceString : (m.intro?.priceString || m.priceString)) || (isEN ? NATIVE_PRICE.en : NATIVE_PRICE.it), per: isEN ? 'per month' : 'al mese',
+          sub: isTrial(m.intro)
+            ? (isEN ? `${trialLen(m.intro, true)} free, then ${m.priceString} per month` : `${trialLen(m.intro, false)} gratis, poi ${m.priceString} al mese`)
+            : m.intro
             ? (isEN ? `${introSpan(m.intro, true)}, then ${m.priceString} per month` : `${introSpan(m.intro, false)}, poi ${m.priceString} al mese`)
             : (isEN ? 'Cancel anytime' : 'Disdici quando vuoi'),
         },
@@ -8607,10 +7176,11 @@ export default function Offside() {
     ];
   })();
   // Etichetta del bottone d'acquisto: il prezzo del piano scelto.
+  const premiumTrial = IS_NATIVE ? ((premiumPlan === 'annual' && iapOffer?.annual) ? iapOffer.annual.intro : iapOffer?.intro) : null;
   const premiumCtaPrice = (() => {
     if (IS_NATIVE) {
-      if (premiumPlan === 'annual' && iapOffer?.annual) return `${iapOffer.annual.intro?.priceString || iapOffer.annual.priceString}${isEN ? '/year' : '/anno'}`;
-      return `${iapOffer?.intro?.priceString || iapOffer?.priceString || (isEN ? NATIVE_PRICE.en : NATIVE_PRICE.it)}${isEN ? '/month' : '/mese'}`;
+      if (premiumPlan === 'annual' && iapOffer?.annual) return `${(!isTrial(iapOffer.annual.intro) && iapOffer.annual.intro?.priceString) || iapOffer.annual.priceString}${isEN ? '/year' : '/anno'}`;
+      return `${(!isTrial(iapOffer?.intro) && iapOffer?.intro?.priceString) || iapOffer?.priceString || (isEN ? NATIVE_PRICE.en : NATIVE_PRICE.it)}${isEN ? '/month' : '/mese'}`;
     }
     return premiumPlan === 'annual'
       ? (isEN ? `${PREMIUM_ANNUAL_PRICE.en}/year` : `${PREMIUM_ANNUAL_PRICE.it}/anno`)
@@ -8691,7 +7261,13 @@ export default function Offside() {
     if (session.kind === 'prevention' && preventionData[session.key]) {
       const d = preventionData[session.key];
       const rp = preventionProgress[session.key] || {};
-      return { title: d.label, tone: 'teal', exercises: d.exercises, doneFlags: d.exercises.map((_, i) => !!rp[i]), onToggle: (i) => togglePreventionExercise(session.key, i), finish: null };
+      return { title: d.label, tone: 'teal', exercises: d.exercises, doneFlags: d.exercises.map((_, i) => !!rp[i]), onToggle: (i) => togglePreventionExercise(session.key, i), finish: {
+        label: isEN ? "Log today's session" : 'Segna la sessione di oggi',
+        doneLabel: isEN ? 'Done today' : 'Fatta oggi',
+        isDone: preventionDoneToday,
+        hint: weekDone >= WEEK_GOAL ? (isEN ? 'Weekly goal already reached: great work.' : 'Obiettivo della settimana già raggiunto: ottimo lavoro.') : (isEN ? `This week: ${weekDone} of ${WEEK_GOAL} prevention days.` : `Questa settimana: ${weekDone} ${weekDone === 1 ? 'giorno' : 'giorni'} di prevenzione su ${WEEK_GOAL}.`),
+        onClick: () => { const was = preventionDoneToday; setSession(null); if (!was) markPreventionToday(); },
+      } };
     }
     if (session.kind === 'shield' && shieldPlan.length) {
       return {
@@ -8700,7 +7276,13 @@ export default function Offside() {
         exercises: shieldPlan.map((x) => x.ex),
         doneFlags: shieldPlan.map((x) => !!(preventionProgress[x.zone] || {})[x.idx]),
         onToggle: (i) => togglePreventionExercise(shieldPlan[i].zone, shieldPlan[i].idx),
-        finish: null,
+        finish: {
+        label: isEN ? "Log today's session" : 'Segna la sessione di oggi',
+        doneLabel: isEN ? 'Done today' : 'Fatta oggi',
+        isDone: preventionDoneToday,
+        hint: weekDone >= WEEK_GOAL ? (isEN ? 'Weekly goal already reached: great work.' : 'Obiettivo della settimana già raggiunto: ottimo lavoro.') : (isEN ? `This week: ${weekDone} of ${WEEK_GOAL} prevention days.` : `Questa settimana: ${weekDone} ${weekDone === 1 ? 'giorno' : 'giorni'} di prevenzione su ${WEEK_GOAL}.`),
+        onClick: () => { const was = preventionDoneToday; setSession(null); if (!was) markPreventionToday(); },
+      },
       };
     }
     return null;
@@ -8808,6 +7390,64 @@ export default function Offside() {
   );
 
   // Lo Scudo in Home: protagonista se non c'è un infortunio in corso, subito sotto il percorso se c'è.
+  // Esercizio del giorno in 3D (Home): uno degli esercizi di prevenzione e riscaldamento con la dimostrazione, cambia ogni giorno.
+  // Si può guardare anche senza Premium: è l'assaggio della funzione.
+  const dailyDemo = () => {
+    const pool = [], seen = new Set();
+    const add = (ex) => { const d = demoFor(ex); if (d && !seen.has(d.id)) { seen.add(d.id); pool.push({ ex, d }); } };
+    Object.values(preventionData).forEach((z) => z.exercises.forEach(add)); warmupRoutine.forEach((p) => p.exercises.forEach(add));
+    if (!pool.length) return null;
+    const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 864e5);
+    return pool[day % pool.length];
+  };
+  const renderDemoOfDay = () => {
+    const dd = dailyDemo(); if (!dd) return null;
+    return (
+      <button type="button" data-rv="" onClick={() => { haptic(8); trackEvent('demo_of_day_opened', { id: dd.d.id }); setDemoSheet(dd); }} className="os-focus os-press [--press:0.985] os-panel-flat w-full flex items-center gap-3.5 p-3 mb-4 text-left">
+        <span className="relative flex-shrink-0 w-[84px] h-[84px] rounded-2xl overflow-hidden" style={{ background: '#0b130f', border: `1px solid ${LED_GREEN}24` }}>
+          <img src={demoPoster(dd.d.id)} alt="" aria-hidden="true" className="w-full h-full object-cover" loading="lazy" />
+          <span className="absolute inset-0 grid place-items-center"><span className="w-9 h-9 rounded-full grid place-items-center" style={{ background: 'rgba(8,13,11,0.62)', border: `1px solid ${LED_GREEN}66` }}><Play size={14} weight="fill" color={LED_GREEN} /></span></span>
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-[10.5px] font-bold uppercase tracking-wider" style={{ color: LED_GREEN }}>{isEN ? 'New · Exercise of the day in 3D' : 'Novità · Esercizio del giorno in 3D'}</span>
+          <span className="block text-[15px] font-bold leading-snug mt-0.5" style={{ fontFamily: BRICOLAGE, color: colors.ink }}>{splitDose(dd.ex.text).main}</span>
+          <span className="block text-[12.5px] leading-snug mt-0.5" style={{ color: colors.mutedInk }}>{isEN ? 'See how it\'s done: the right movement and the muscles at work' : 'Guarda come si fa: il movimento giusto e i muscoli che lavorano'}</span>
+        </span>
+        <ArrowRight size={16} color={colors.mutedInk} />
+      </button>
+    );
+  };
+  const renderDemoSheet = () => {
+    const dd = demoSheet, split = splitDose(dd.ex.text);
+    return (
+      <div role="dialog" aria-modal="true" aria-label={split.main} className="fixed inset-0 z-[80] flex flex-col" style={{ background: '#030805' }}>
+        <div className="mx-auto w-full max-w-[560px] px-4 flex-shrink-0" style={{ paddingTop: 'calc(10px + env(safe-area-inset-top, 0px))' }}>
+          <div className="flex items-center gap-3 h-12">
+            <button type="button" onClick={() => setDemoSheet(null)} className="os-focus os-icon-btn rounded-full" aria-label={isEN ? 'Close' : 'Chiudi'}><X size={18} /></button>
+            <p style={{ fontFamily: BRICOLAGE, color: LED_GREEN, letterSpacing: '0.12em' }} className="flex-1 text-center text-[11px] font-bold uppercase">{isEN ? 'Exercise of the day' : 'Esercizio del giorno'}</p>
+            <span className="w-10" aria-hidden="true" />
+          </div>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          <div className="mx-auto w-full max-w-[560px] px-5 pt-3 pb-10">
+            <h3 style={{ fontFamily: BRICOLAGE, color: '#FFFFFF', letterSpacing: '-0.02em' }} className="text-[25px] font-bold leading-[1.12]">{split.main}</h3>
+            {split.dose && <span style={{ background: 'rgba(0,0,0,0.5)', color: LED_GREEN, fontFamily: BEBAS, letterSpacing: '0.05em', border: `1px solid ${LED_GREEN}44` }} className="inline-block text-[20px] leading-none px-3 pt-[7px] pb-1.5 rounded-lg mt-3">{split.dose}</span>}
+            <div className="mt-5" data-noswipe>
+              <LocalBoundary key={dd.d.id}><React.Suspense fallback={<DemoPoster id={dd.d.id} isEN={isEN} />}><ExerciseDemo demo={dd.d} isEN={isEN} kit={shieldKitEff} height={DEMO_H} /></React.Suspense></LocalBoundary>
+            </div>
+            <p style={{ fontFamily: BRICOLAGE, color: colors.mutedInk, letterSpacing: '0.1em' }} className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase mt-6 mb-2"><BookOpen size={13} />{isEN ? 'How to do it' : 'Come si fa'}</p>
+            <ExerciseHelpBody ex={dd.ex} isEN={isEN} />
+            {!premiumUnlocked && (
+              <div className="mt-6 rounded-2xl p-4" style={{ background: 'rgba(245,196,81,0.07)', border: '1px solid rgba(245,196,81,0.3)' }}>
+                <p style={{ color: colors.ink }} className="text-[13.5px] leading-relaxed">{isEN ? 'One free demo every day. With Premium you see the 3D demo of every exercise, inside every session.' : 'Ogni giorno una dimostrazione gratis. Con Premium vedi la dimostrazione 3D di ogni esercizio, dentro ogni sessione.'}</p>
+                <div className="mt-3"><GoldButton full onClick={() => { setDemoSheet(null); goPremium('demo_of_day'); }}><Lock size={13} weight="fill" />{isEN ? 'Unlock with Premium' : 'Sblocca con Premium'}</GoldButton></div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
   const renderShieldHome = (compact) => {
     const sh = shield;
     if (!sh) return null;
@@ -8865,12 +7505,16 @@ export default function Offside() {
               <span className="text-[13px] leading-snug" style={{ color: '#D7E1EA' }}>{compact ? (isEN ? 'The other areas are green: keep them strong with prevention.' : 'Le altre zone sono in verde: tienile forti con la prevenzione.') : (isEN ? 'All your areas are green right now.' : 'Adesso tutte le tue zone sono in verde.')}</span>
             </div>
           )}
-          <div className={`grid gap-2 mt-2.5 ${premiumUnlocked && shieldPlan.length ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {premiumUnlocked && shieldPlan.length > 0 && (
+          <div className={`grid gap-2 mt-2.5 ${shieldPlan.length ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {shieldPlan.length > 0 && (premiumUnlocked ? (
               <button type="button" onClick={() => { trackEvent('shield_plan_started', { from: 'home' }); openSession('shield'); }} className="os-focus os-btn os-btn-primary py-3 text-[13px] uppercase tracking-wide">
                 <Play size={14} weight="fill" />{isEN ? 'Shield session' : 'Sessione Scudo'}
               </button>
-            )}
+            ) : (
+              <button type="button" onClick={() => goPremium('home_shield_plan')} className="os-focus os-press [--press:0.98] inline-flex items-center justify-center gap-1.5 rounded-2xl py-3 text-[13px] font-bold" style={{ color: colors.premiumGold, background: 'rgba(245,196,81,0.08)', border: '1px solid rgba(245,196,81,0.4)' }}>
+                <Lock size={13} weight="fill" />{isEN ? 'Shield session' : 'Sessione Scudo'}
+              </button>
+            ))}
             <button type="button" onClick={() => openShield('regions')} className="os-focus os-btn os-btn-dark py-3 text-[13px]">
               {isEN ? 'Open your Shield' : 'Apri il tuo Scudo'}<ArrowRight size={14} />
             </button>
@@ -9314,6 +7958,7 @@ export default function Offside() {
   };
   overlayCloseRef.current = celebration ? closeCelebration
     : sessionCfg ? () => setSession(null)
+    : demoSheet ? () => setDemoSheet(null)
     : aboutOpen ? closeAbout
     : kitOpen ? () => setKitOpen(false)
     : historyAdd ? () => setHistoryAdd(null)
@@ -9474,6 +8119,7 @@ export default function Offside() {
                 )}
                 <div className="mt-3">{renderRedFlagsBar()}</div>
                 {renderShieldHome(true)}
+                {renderDemoOfDay()}
               </div>
             ) : (selectedInjury && injuriesData[selectedInjury] && !injuryDates[selectedInjury]) ? (
               <div data-rv="" className="os-pitch os-floodsweep p-5 mb-4">
@@ -9488,14 +8134,48 @@ export default function Offside() {
             ) : (
               <>
                 {renderShieldHome(false)}
-                <div data-rv="" className="grid grid-cols-2 gap-2 mb-4">
-                  <button type="button" onClick={() => { setRegionsTab('prevention'); setTimeout(() => scrollToId('prev-warmup'), 140); }} className="os-focus os-btn os-btn-primary relative py-3 px-2 text-[13px] font-bold">
-                    <ShieldCheck size={16} weight="fill" />{isEN ? "Today's prevention" : 'Prevenzione di oggi'}
-                  </button>
-                  <button type="button" onClick={() => { setRegionsTab('injury'); setTimeout(() => scrollToId('sez-trova'), 140); }} className="os-focus os-btn os-btn-dark relative py-3 px-2 text-[13px] font-bold">
-                    <Bandage size={16} />{isEN ? 'Got hurt?' : 'Ti sei fatto male?'}
-                  </button>
-                </div>
+                {renderDemoOfDay()}
+                <section data-rv="" aria-label={isEN ? 'Your week' : 'La tua settimana'} className="os-panel-flat p-4 mb-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[10.5px] font-bold uppercase tracking-wider" style={{ color: LED_GREEN }}>{isEN ? 'Your week' : 'La tua settimana'}</p>
+                      <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[16.5px] font-bold leading-snug mt-0.5">
+                        {weekDone >= WEEK_GOAL ? (isEN ? 'Weekly goal reached' : 'Obiettivo della settimana raggiunto') : (isEN ? `${weekDone} of ${WEEK_GOAL} prevention days` : `${weekDone} ${weekDone === 1 ? 'giorno' : 'giorni'} di prevenzione su ${WEEK_GOAL}`)}
+                      </p>
+                    </div>
+                    {weekStreak > 0 && (
+                      <span className="flex-shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-bold" style={{ color: colors.orange, background: 'rgba(255,178,92,0.12)', border: '1px solid rgba(255,178,92,0.35)' }}>
+                        <Flame size={13} weight="fill" />{isEN ? `${weekStreak} wk` : `${weekStreak} sett.`}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-7 gap-1.5 mt-3" role="img" aria-label={isEN ? `Prevention days this week: ${weekDone}` : `Giorni di prevenzione questa settimana: ${weekDone}`}>
+                    {prevWeekDays.map((d) => (
+                      <span key={d.iso} className="flex flex-col items-center gap-1">
+                        <span className="w-full aspect-square max-w-[34px] rounded-[10px] flex items-center justify-center" style={{ background: d.done ? LED_GREEN : 'rgba(255,255,255,0.06)', border: d.isToday ? `2px solid ${d.done ? LED_GREEN : 'rgba(255,255,255,0.45)'}` : '1px solid rgba(255,255,255,0.06)', boxShadow: d.done ? `0 0 10px ${LED_GREEN}88` : 'none' }}>
+                          {d.done && <Check size={12} color="#03130A" weight="bold" />}
+                        </span>
+                        <span style={{ fontFamily: BRICOLAGE, color: d.isToday ? '#FFFFFF' : 'rgba(255,255,255,0.5)' }} className="text-[10px] font-bold">{d.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-[12px] leading-snug mt-2.5" style={{ color: colors.mutedInk }}>
+                    {weekDone === 0 && lastWeekCount > 0
+                      ? (isEN ? `Last week: ${lastWeekCount} ${lastWeekCount === 1 ? 'day' : 'days'}${lastWeekCount >= WEEK_GOAL ? ', goal reached' : ''}. ` : `La scorsa settimana: ${lastWeekCount} ${lastWeekCount === 1 ? 'giorno' : 'giorni'}${lastWeekCount >= WEEK_GOAL ? ', obiettivo raggiunto' : ''}. `)
+                      : ''}
+                    {weekStreak > 0
+                      ? (isEN ? `${weekStreak} ${weekStreak === 1 ? 'week' : 'weeks'} in a row with the goal: keep the streak going.` : `${weekStreak} ${weekStreak === 1 ? 'settimana' : 'settimane'} di fila con l'obiettivo: non spezzare la serie.`)
+                      : (isEN ? 'Warm-up, Shield session or an area\'s exercises: 2 days a week are enough.' : 'Riscaldamento, Sessione Scudo o esercizi di una zona: bastano 2 giorni a settimana.')}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 mt-3">
+                    <button type="button" onClick={() => { trackEvent('home_prevention_today', { kind: premiumUnlocked && shieldPlan.length ? 'shield' : 'warmup' }); openSession(premiumUnlocked && shieldPlan.length ? 'shield' : 'warmup'); }} className="os-focus os-btn os-btn-primary relative py-3 px-2 text-[13px] font-bold">
+                      <Play size={14} weight="fill" />{isEN ? "Today's prevention" : 'Prevenzione di oggi'}
+                    </button>
+                    <button type="button" onClick={() => { setRegionsTab('injury'); setTimeout(() => scrollToId('sez-trova'), 140); }} className="os-focus os-btn os-btn-dark relative py-3 px-2 text-[13px] font-bold">
+                      <Bandage size={16} />{isEN ? 'Got hurt?' : 'Ti sei fatto male?'}
+                    </button>
+                  </div>
+                </section>
               </>
             )}
 
@@ -9852,7 +8532,7 @@ export default function Offside() {
                         onChange={(k) => { setPremiumPlanChoice(k); trackEvent('premium_plan_selected', { plan: k }); }}
                       />
                     ) : (<>
-                      {IS_NATIVE && iapOffer?.intro ? (
+                      {IS_NATIVE && iapOffer?.intro && !isTrial(iapOffer.intro) ? (
                         <div className="mt-4">
                           <span style={{ background: '#05070A', color: '#FFFFFF', border: '1px solid rgba(245,196,81,0.6)', fontFamily: BRICOLAGE, letterSpacing: '0.16em' }} className="inline-block rounded-full px-2.5 py-1 text-[10px] font-bold uppercase mb-2">{isBlackFriday() ? 'Black Friday' : (isEN ? 'Welcome offer' : 'Offerta di benvenuto')}</span>
                           <p className="flex items-baseline gap-2 flex-wrap">
@@ -9863,10 +8543,15 @@ export default function Offside() {
                           <p style={{ color: '#B8C4CE' }} className="text-[12.5px] leading-snug mt-1">{introSpan(iapOffer.intro, isEN)}{iapOffer.priceString ? (isEN ? `, then ${iapOffer.priceString} per month` : `, poi ${iapOffer.priceString} al mese`) : ''}</p>
                         </div>
                       ) : (
+                      <>
                       <p className="flex items-baseline gap-2 mt-4">
                         <span style={{ fontFamily: BEBAS, color: '#FFFFFF', letterSpacing: '0.02em' }} className="text-[48px] leading-none">{IS_NATIVE ? (iapOffer?.priceString || (isEN ? NATIVE_PRICE.en : NATIVE_PRICE.it)) : (isEN ? PREMIUM_PRICE.en : PREMIUM_PRICE.it)}</span>
                         <span style={{ color: '#B8C4CE' }} className="text-sm">{isEN ? 'per month' : 'al mese'}</span>
                       </p>
+                      {IS_NATIVE && isTrial(iapOffer?.intro) && (
+                        <p style={{ color: colors.premiumGold }} className="text-[13px] font-semibold leading-snug mt-1">{isEN ? `${trialLen(iapOffer.intro, true)} free for new subscribers` : `${trialLen(iapOffer.intro, false)} gratis per i nuovi abbonati`}</p>
+                      )}
+                      </>
                       )}
                     </>)}
                   </div>
@@ -9911,7 +8596,7 @@ export default function Offside() {
                   <>
                     <GoldButton full onClick={iapBuy}>
                       <span>
-                        {iapStatus === 'buying' ? '...' : (<>{isEN ? 'Unlock' : 'Sblocca'}<span className="hidden min-[360px]:inline">{' Premium'}</span>{' · '}{premiumCtaPrice}</>)}
+                        {iapStatus === 'buying' ? '...' : isTrial(premiumTrial) ? (isEN ? `Try ${trialLen(premiumTrial, true)} free` : `Prova gratis ${trialLen(premiumTrial, false)}`) : (<>{isEN ? 'Unlock' : 'Sblocca'}<span className="hidden min-[360px]:inline">{' Premium'}</span>{' · '}{premiumCtaPrice}</>)}
                       </span><ArrowRight size={16} />
                     </GoldButton>
                     {iapStatus === 'error' && <p role="alert" style={{ color: colors.red }} className="text-xs text-center mt-2">{isEN ? 'Purchase not completed. Please try again in a moment.' : 'Acquisto non completato. Riprova tra poco.'}</p>}
@@ -9919,19 +8604,23 @@ export default function Offside() {
                     {iapStatus === 'notfound' && <p style={{ color: colors.mutedInk }} className="text-xs text-center mt-2">{isEN ? 'No purchases to restore for this Apple Account.' : 'Nessun acquisto da ripristinare per questo Apple Account.'}</p>}
                     <p style={{ color: colors.mutedInk }} className="text-xs leading-relaxed text-center mt-3">
                       {premiumPlan === 'annual' && iapOffer?.annual ? (<>
-                        {iapOffer.annual.intro && (isEN
+                        {iapOffer.annual.intro && (isTrial(iapOffer.annual.intro) ? (isEN
+                          ? `Free trial for new subscribers: ${trialLen(iapOffer.annual.intro, true)}, then ${iapOffer.annual.priceString} per year. Cancel at least 24 hours before the trial ends and you won't be charged. `
+                          : `Prova gratuita per i nuovi abbonati: ${trialLen(iapOffer.annual.intro, false)}, poi ${iapOffer.annual.priceString} all'anno. Se disdici almeno 24 ore prima della fine della prova non paghi nulla. `) : (isEN
                           ? `Offer for new subscribers: ${iapOffer.annual.intro.priceString} ${introSpan(iapOffer.annual.intro, true)}, then ${iapOffer.annual.priceString} per year. `
-                          : `Offerta per nuovi abbonati: ${iapOffer.annual.intro.priceString} ${introSpan(iapOffer.annual.intro, false)}, poi ${iapOffer.annual.priceString} all'anno. `)}
+                          : `Offerta per nuovi abbonati: ${iapOffer.annual.intro.priceString} ${introSpan(iapOffer.annual.intro, false)}, poi ${iapOffer.annual.priceString} all'anno. `))}
                         {isEN
-                          ? `Yearly subscription, ${iapOffer.annual.priceString} per year. Payment is charged to your Apple Account at purchase confirmation. The subscription renews automatically every year unless you cancel it at least 24 hours before the end of the period. You can manage or cancel it any time in Settings > your name > Subscriptions. `
-                          : `Abbonamento annuale, ${iapOffer.annual.priceString} all'anno. Il pagamento viene addebitato sul tuo Apple Account alla conferma dell'acquisto. L'abbonamento si rinnova automaticamente ogni anno, salvo disdetta almeno 24 ore prima della fine del periodo. Puoi gestirlo o annullarlo in qualsiasi momento da Impostazioni > il tuo nome > Abbonamenti. `}
+                          ? `Yearly subscription, ${iapOffer.annual.priceString} per year. Payment is charged to your Apple Account ${isTrial(iapOffer.annual.intro) ? 'when the free trial ends' : 'at purchase confirmation'}. The subscription renews automatically every year unless you cancel it at least 24 hours before the end of the period. You can manage or cancel it any time in Settings > your name > Subscriptions. `
+                          : `Abbonamento annuale, ${iapOffer.annual.priceString} all'anno. Il pagamento viene addebitato sul tuo Apple Account ${isTrial(iapOffer.annual.intro) ? 'alla fine della prova gratuita' : 'alla conferma dell\'acquisto'}. L'abbonamento si rinnova automaticamente ogni anno, salvo disdetta almeno 24 ore prima della fine del periodo. Puoi gestirlo o annullarlo in qualsiasi momento da Impostazioni > il tuo nome > Abbonamenti. `}
                       </>) : (<>
-                        {iapOffer?.intro && (isEN
+                        {iapOffer?.intro && (isTrial(iapOffer.intro) ? (isEN
+                          ? `Free trial for new subscribers: ${trialLen(iapOffer.intro, true)}, then ${iapOffer.priceString || NATIVE_PRICE.en} per month. Cancel at least 24 hours before the trial ends and you won't be charged. `
+                          : `Prova gratuita per i nuovi abbonati: ${trialLen(iapOffer.intro, false)}, poi ${iapOffer.priceString || NATIVE_PRICE.it} al mese. Se disdici almeno 24 ore prima della fine della prova non paghi nulla. `) : (isEN
                           ? `Offer for new subscribers: ${iapOffer.intro.priceString} per month ${introSpan(iapOffer.intro, true)}, then ${iapOffer.priceString || NATIVE_PRICE.en} per month. `
-                          : `Offerta per nuovi abbonati: ${iapOffer.intro.priceString} al mese ${introSpan(iapOffer.intro, false)}, poi ${iapOffer.priceString || NATIVE_PRICE.it} al mese. `)}
+                          : `Offerta per nuovi abbonati: ${iapOffer.intro.priceString} al mese ${introSpan(iapOffer.intro, false)}, poi ${iapOffer.priceString || NATIVE_PRICE.it} al mese. `))}
                         {isEN
-                          ? `Monthly subscription, ${iapOffer?.priceString || NATIVE_PRICE.en} per month. Payment is charged to your Apple Account at purchase confirmation. The subscription renews automatically every month unless you cancel it at least 24 hours before the end of the period. You can manage or cancel it any time in Settings > your name > Subscriptions. `
-                          : `Abbonamento mensile, ${iapOffer?.priceString || NATIVE_PRICE.it} al mese. Il pagamento viene addebitato sul tuo Apple Account alla conferma dell'acquisto. L'abbonamento si rinnova automaticamente ogni mese, salvo disdetta almeno 24 ore prima della fine del periodo. Puoi gestirlo o annullarlo in qualsiasi momento da Impostazioni > il tuo nome > Abbonamenti. `}
+                          ? `Monthly subscription, ${iapOffer?.priceString || NATIVE_PRICE.en} per month. Payment is charged to your Apple Account ${isTrial(iapOffer?.intro) ? 'when the free trial ends' : 'at purchase confirmation'}. The subscription renews automatically every month unless you cancel it at least 24 hours before the end of the period. You can manage or cancel it any time in Settings > your name > Subscriptions. `
+                          : `Abbonamento mensile, ${iapOffer?.priceString || NATIVE_PRICE.it} al mese. Il pagamento viene addebitato sul tuo Apple Account ${isTrial(iapOffer?.intro) ? 'alla fine della prova gratuita' : 'alla conferma dell\'acquisto'}. L'abbonamento si rinnova automaticamente ogni mese, salvo disdetta almeno 24 ore prima della fine del periodo. Puoi gestirlo o annullarlo in qualsiasi momento da Impostazioni > il tuo nome > Abbonamenti. `}
                       </>)}
                     </p>
                     <p className="text-xs text-center mt-1.5">
@@ -9972,6 +8661,31 @@ export default function Offside() {
                 </p>
                 </>)}
                 <div className="text-center mt-3">{renderRestoreBox()}</div>
+                <section data-rv="" aria-label={isEN ? 'Free and Premium' : 'Gratis e Premium'} className="os-panel-flat overflow-hidden mt-6">
+                  <div className="grid grid-cols-[1fr_64px_64px] items-end gap-2 px-4 pt-4 pb-2.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                    <p style={{ fontFamily: BRICOLAGE, color: colors.ink }} className="text-[15px] font-bold leading-tight">{isEN ? 'What is free and what is Premium' : 'Cosa è gratis e cosa è Premium'}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-center" style={{ color: colors.mutedInk }}>{isEN ? 'Free' : 'Gratis'}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-center" style={{ color: colors.premiumGold }}>Premium</p>
+                  </div>
+                  {[
+                    [isEN ? 'Phases 1 and 2 of every injury, guided session, log' : 'Fasi 1 e 2 di ogni infortunio, sessione guidata, diario', true],
+                    [isEN ? 'First aid, warning signs, pain light' : 'Primo soccorso, segnali d\'allarme, semaforo del dolore', true],
+                    [isEN ? 'Prevention by area and preventive warm-up' : 'Prevenzione per zona e riscaldamento preventivo', true],
+                    [isEN ? '3D Shield: map, priorities, injury history' : 'Scudo 3D: mappa, priorità, storico infortuni', true],
+                    [isEN ? 'Phase 3: back on the pitch' : 'Fase 3: il ritorno in campo', false],
+                    [isEN ? '3D exercise demos (one free per session and one a day)' : 'Dimostrazioni 3D degli esercizi (gratis una per sessione e una al giorno)', false],
+                    [isEN ? "Today's plan from your pain, levels for every exercise" : 'Piano di oggi dal tuo dolore, livelli di ogni esercizio', false],
+                    [isEN ? 'Shield session, every reason with the studies, left vs right' : 'Sessione Scudo, tutti i motivi con gli studi, sinistra e destra', false],
+                    [isEN ? 'Movement screening with the camera' : 'Screening del movimento con la fotocamera', false],
+                    [isEN ? 'Area + position training, progress and PDF report' : 'Allenamento zona + ruolo, andamento e resoconto PDF', false],
+                  ].map(([label, free], i) => (
+                    <div key={i} className="grid grid-cols-[1fr_64px_64px] items-center gap-2 px-4 py-2.5" style={{ borderTop: i ? '1px solid rgba(255,255,255,0.05)' : 'none' }}>
+                      <p className="text-[12.5px] leading-snug" style={{ color: '#D7E1EA' }}>{label}</p>
+                      <span className="flex justify-center">{free ? <Check size={15} color={colors.accent} weight="bold" aria-label={isEN ? 'included' : 'incluso'} /> : <span aria-label={isEN ? 'not included' : 'non incluso'} style={{ color: 'rgba(255,255,255,0.25)' }}>—</span>}</span>
+                      <span className="flex justify-center"><Check size={15} color={colors.premiumGold} weight="bold" aria-label={isEN ? 'included' : 'incluso'} /></span>
+                    </div>
+                  ))}
+                </section>
               </>
             ) : (
               <>
@@ -9996,7 +8710,7 @@ export default function Offside() {
                 )}
                 {(() => {
                   const roleRegion = injury ? regionOfInjury(selectedInjury, injuriesData) : selectedRegion;
-                  const rr = roleRegion && playerPosition ? regionRoleExercises[roleRegion]?.[playerPosition] : null;
+                  const rr = roleRegion && playerPosition && regionRoleExercises ? regionRoleExercises[roleRegion]?.[playerPosition] : null;
                   return (
                     <div data-rv="" className="os-pitch-gold p-5 mb-5">
                       <PitchArc size={200} />
@@ -10048,6 +8762,8 @@ export default function Offside() {
                                 })}
                               </div>
                             </>
+                          ) : !regionRoleExercises ? (
+                            <p style={{ color: '#B8C4CE' }} className="text-xs leading-relaxed">{isEN ? 'Loading…' : 'Carico…'}</p>
                           ) : (
                             <p style={{ color: '#B8C4CE' }} className="text-xs leading-relaxed">{isEN ? 'Role-specific training is not available for this area.' : 'Per questa zona non c\'è un allenamento per ruolo.'}</p>
                           )}
@@ -12074,6 +10790,7 @@ export default function Offside() {
         );
       })()}
 
+      {demoSheet && renderDemoSheet()}
       {(() => {
         const cfg = sessionCfg || lastSessionCfgRef.current;
         if (!cfg) return null;
@@ -12092,6 +10809,7 @@ export default function Offside() {
             finish={cfg.finish}
             levels={cfg.levels}
             modeFor={cfg.modeFor}
+            demo3d={{ premium: premiumUnlocked, kit: shieldKitEff, onUpgrade: () => { setSession(null); goPremium('exercise_demo'); } }}
           />
         );
       })()}
