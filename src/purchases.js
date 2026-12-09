@@ -45,15 +45,16 @@ const isActive = (customerInfo) =>
   Object.keys(customerInfo?.entitlements?.active || {}).some((k) => k.toLowerCase() === ENTITLEMENT_ID.toLowerCase());
 
 // L'offerta introduttiva di App Store di un prodotto (es. Black Friday: 3,99 € al mese per i primi
-// 3 mesi), solo se esiste su App Store Connect E l'utente ne ha diritto. Se Apple non sa dirlo
+// 3 mesi, oppure una prova gratuita di 7 giorni: free = true), solo se esiste su App Store Connect E l'utente ne ha diritto. Se Apple non sa dirlo
 // (stato "sconosciuto") mostriamo il prezzo pieno, per non promettere uno sconto che poi non arriva.
 async function introFor(P, product) {
   const ip = product.introPrice;
-  if (!ip || !ip.priceString || !(ip.price > 0) || !product.identifier) return null;
+  if (!ip || !ip.priceString || !product.identifier) return null;
+  const free = !(ip.price > 0);   // prova gratuita (offerta introduttiva a 0 €)
   try {
     const elig = await P.checkTrialOrIntroductoryPriceEligibility({ productIdentifiers: [product.identifier] });
     if (elig?.[product.identifier]?.status === 2) { // 2 = INTRO_ELIGIBILITY_STATUS_ELIGIBLE
-      return { priceString: ip.priceString, cycles: ip.cycles || 1, periodUnit: ip.periodUnit || '', periodNumberOfUnits: ip.periodNumberOfUnits || 1 };
+      return { priceString: ip.priceString, cycles: ip.cycles || 1, periodUnit: ip.periodUnit || '', periodNumberOfUnits: ip.periodNumberOfUnits || 1, free };
     }
   } catch (err) { /* stato sconosciuto: prezzo pieno */ }
   return null;

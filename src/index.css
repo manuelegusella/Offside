@@ -621,6 +621,10 @@
   .os-logo-draw circle { transform-box: fill-box; transform-origin: center; animation: os-dot-pop 420ms var(--ease-celebrate) var(--d0, 0.05s) both; }
   @keyframes os-dot-pop { from { transform: scale(0); opacity: 0; } }
   .os-rise { animation: os-rise 900ms var(--ease-out-expo) var(--d, 0ms) both; }
+  /* Copertina: il manichino a raggi X dei video dietro il marchio; entra dopo le luci e poi "respira". */
+  .os-cover-body { animation: os-cover-body 1200ms var(--ease-out-expo) var(--d, 1.35s) both, os-cover-float 7s ease-in-out calc(var(--d, 1.35s) + 1.2s) infinite; }
+  @keyframes os-cover-body { from { opacity: 0; transform: translateY(18px) scale(0.96); filter: blur(6px) brightness(1.7); } }
+  @keyframes os-cover-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
   @keyframes os-rise { from { opacity: 0; transform: translate3d(0, 22px, 0); } }
   .os-power-on { animation: os-power-on 700ms var(--ease-out) both; }
   @keyframes os-power-on { 0% { box-shadow: 0 0 0 0 rgba(125, 255, 168, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.45); } 100% { box-shadow: 0 0 0 18px rgba(125, 255, 168, 0), inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 10px 26px -10px rgba(61, 220, 132, 0.75); } }
@@ -705,4 +709,8 @@
   .os-print-only ul { margin: 4px 0 12px 20px; font-size: 13px; }
   .os-print-only table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
   .os-print-only th, .os-print-only td { border: 1px solid #D7E1EA; padding: 6px 8px; text-align: left; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-cover-body { animation: none; }
 }
